@@ -3,7 +3,7 @@
 Shell, prompt, terminal and debugger configuration: zsh, bash, kitty, tmux,
 gdb, git, and number-base helpers for the node, IEx, irb and LuaJIT REPLs.
 
-- Read `README.md` first. It covers the layout, how `install.sh` places each
+- `README.md` covers the layout, how `install.sh` places each
   file (mirrored, seeded, managed block or included), and the checks.
   `docs/repl/` holds one page per REPL and one for `cnum`, with each helper
   call and what it prints.
