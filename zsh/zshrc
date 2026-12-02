@@ -30,6 +30,10 @@ HISTFILE="$HOME/.zsh_history"
 setopt HIST_REDUCE_BLANKS
 setopt HIST_FIND_NO_DUPS
 
+# No bell from the line editor (a completion with no match, Backspace at the
+# start of a line): the terminal would sound it.
+unsetopt BEEP
+
 # A line that carries a secret never reaches the history: an assignment to
 # a name that says what it holds (GITHUB_TOKEN=..., password=...), an HTTP
 # Authorization header, a URL with a password in it (https://user:pw@host).
