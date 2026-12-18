@@ -1,0 +1,5 @@
+# Normalize line endings to LF across platforms on checkout and commit.
+* text=auto eol=lf
+
+# Third-party license texts stay out of language statistics.
+LICENSES/** linguist-vendored=true

@@ -26,7 +26,7 @@ feature does without its tool.
 ```text
 zsh/          zshrc, zshenv, zprofile, p10k.zsh (the prompt), config/caps-lock.zsh
 bash/         bashrc, for rescue shells and containers
-shell/        path.sh (PATH order), man.sh, ssh.sh (ssh in kitty), for both shells
+shell/        path.sh (PATH order), man.sh, ssh.sh (ssh in kitty), debug.sh, history.sh, for both shells
 bin/          el: eza's long listing as a script sudo can run
 cnum/         cnum.rkt: a calculator in Racket with C's syntax and C's numbers
 kitty/        kitty.conf, ssh.conf, the spaceduck palette, the search kitten
