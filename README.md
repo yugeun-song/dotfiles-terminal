@@ -1,8 +1,8 @@
 # dotfiles-terminal
 
 Shell, prompt, terminal and debugger configuration: zsh, bash, kitty, tmux,
-gdb, git, and number-base helpers for the node, IEx, irb and LuaJIT REPLs.
-The desktop (Hyprland, the bar, the session) lives in
+gdb, git, the Claude Code status line, and number-base helpers for the node,
+IEx, irb and LuaJIT REPLs. The desktop (Hyprland, the bar, the session) lives in
 [dotfiles-desktop](https://github.com/yugeun-song/dotfiles-desktop); no file
 is installed by both.
 
@@ -18,7 +18,7 @@ unrecognised distribution included. Within it, the files adapt: fzf's two
 scripts come from the distribution's files, or from `fzf --zsh` where those
 are incomplete; pwndbg from `~/pwndbg` or `/usr/share/pwndbg`. Optional
 tools (eza, fzf, tmux, wl-copy, gdb, pwndbg, node, IEx, irb, LuaJIT, fastfetch,
-yazi, gh, the two fonts) are listed by the closing doctor line when missing; each
+yazi, gh, jq, the two fonts) are listed by the closing doctor line when missing; each
 feature does without its tool.
 
 ## Layout
@@ -30,6 +30,7 @@ shell/        path.sh (PATH order), man.sh, ssh.sh (ssh in kitty), debug.sh, his
 bin/          el: eza's long listing as a script sudo can run
 cnum/         cnum.rkt: a calculator in Racket with C's syntax and C's numbers
 kitty/        kitty.conf, ssh.conf, the spaceduck palette, the search kitten
+claude/       statusline-command.sh: the Claude Code status line
 tmux/ npm/ fastfetch/ yazi/ git/ gdb/ node/ iex/ irb/ luajit/
 docs/         repl/: every case of the REPL helpers, replayed by tests/repl.sh
 install.sh    places the files (below)
@@ -58,7 +59,8 @@ shell with `chsh`, or `usermod` where `chsh` is missing (Fedora and RHEL ship
 it in `util-linux-user`).
 
 Files are copied, never linked. **Mirrored** files are overwritten on every
-run: the shell files into `~`, `bin/el` and `cnum` into `~/.local/bin`, the rest under
+run: the shell files into `~`, `bin/el` and `cnum` into `~/.local/bin`, the
+Claude Code status line into `~/.claude`, the rest under
 `$XDG_CONFIG_HOME` (default `~/.config`). A mirrored directory loses the files
 the repository dropped and keeps the ones it never had (kitty's
 `current-theme.conf`, say). `zsh/p10k.zsh` is **seeded**: copied once, since
@@ -139,6 +141,74 @@ RHEL's default `secure_path` lacks `/usr/local/bin`; there, add it or call
   integration, `kitten`, terminfo); `command ssh` bypasses it. `kitty/ssh.conf`
   turns connection sharing off and sends loopback hosts (kbuildlab's guests
   cannot unpack the kitten's archive) to plain ssh as `xterm-256color`.
+
+## Claude Code status line
+
+`claude/statusline-command.sh` prints the line Claude Code shows below its
+input box, laid out as Neovim's lualine. Each part has a Nerd Font icon, left
+out here, and the line is broken to fit this page:
+
+```text
+ Opus 5.5 > main 1 2 > ~/dotfiles-terminal > status line design
+    context 18% used, 184k of 1M tokens < 5-hour limit 9% used, resets in 3h 54m
+        < weekly limit 79% used, resets in 2d 0h < effort medium
+```
+
+`install.sh` copies the script to `~/.claude/statusline-command.sh`. Claude
+Code runs it only when `~/.claude/settings.json` names it, and `install.sh`
+never writes that file, because Claude Code and other tools keep their own
+settings there. So add this key by hand, once per machine, beside the keys
+already in the file:
+
+```json
+"statusLine": {
+  "type": "command",
+  "command": "bash ~/.claude/statusline-command.sh",
+  "refreshInterval": 2
+}
+```
+
+`refreshInterval` runs the script every 2 seconds, so a change in the working
+tree shows without a message to Claude. Keep it above `git_timeout` in the
+script.
+
+To turn the status line off, remove the key. To change it, edit the script
+here, not the installed copy, and run `./install.sh`.
+
+- At the left: the model; in a git repository the branch and, each with its
+  icon and count, the commits behind (arrow down) and ahead (arrow up),
+  stashes (tray), conflicts (warning sign), staged (plus), unstaged (pencil)
+  and untracked files (question mark); the directory; an open pull request
+  with its review state; and the session's name, once it has one: a title
+  Claude Code gives it, or the name from `/rename` or `--name`.
+- At the right, in words:
+  - `context`: how full the conversation's context is, in tokens out of the
+    model's capacity.
+  - `5-hour limit` and `weekly limit`: how much of the plan's allowance is
+    used, and when the count starts again.
+  - `effort`: the reasoning effort, with a lightning bolt in fast mode.
+- A circle beside each percentage fills as it grows, and it turns red at
+  80% (`alert_percent` in the script).
+- A terminal too narrow for one line gets two. Where even that is not enough,
+  the parent directories and the details after each percentage go.
+- The git part changes colour as the prompt does: green when nothing tracked
+  has changed, the theme's third colour (yellow in most, purple in spaceduck)
+  with staged or unstaged changes. Conflicts turn it red.
+- The script uses only the terminal's 16 colours, so it needs no setting in
+  the terminal, and the line follows every change of theme. The colour of each
+  part is named at the top of the script.
+- Only the model, the git part and the reasoning effort have a background.
+  Elsewhere the icons and the main values carry the colour, and the rest is in
+  the grey Claude Code gives text without a colour of its own.
+- Claude Code leaves out what it does not know, and so does the status line.
+  The limits appear after a session's first response, and only with a
+  claude.ai subscription, not with an API key.
+- The script needs `jq` and bash 5. The icons need a Nerd Font in the terminal;
+  without one they show as boxes.
+
+`tests/statusline.sh` runs the script on sample input. The
+[Claude Code documentation](https://code.claude.com/docs/en/statusline) lists
+every field the script can read.
 
 ## Git
 

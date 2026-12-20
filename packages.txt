@@ -23,6 +23,7 @@ ruby-irb
 luajit
 fastfetch
 yazi
+jq
 github-cli
 glow
 ltrace

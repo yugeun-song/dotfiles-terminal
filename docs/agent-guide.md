@@ -1,7 +1,8 @@
 # dotfiles-terminal
 
 Shell, prompt, terminal and debugger configuration: zsh, bash, kitty, tmux,
-gdb, git, and number-base helpers for the node, IEx, irb and LuaJIT REPLs.
+gdb, git, the Claude Code status line, and number-base helpers for the node,
+IEx, irb and LuaJIT REPLs.
 
 - `README.md` covers the layout, how `install.sh` places each
   file (mirrored, seeded, managed block or included), and the checks.
@@ -20,6 +21,10 @@ gdb, git, and number-base helpers for the node, IEx, irb and LuaJIT REPLs.
   `luajit/repl.lua`, `cnum/cnum.rkt`) needs the same change in its page
   under `docs/repl/`. `tests/repl.sh` runs every row of those pages, so a
   page that falls behind the code fails the checks.
+- `claude/statusline-command.sh` is the Claude Code status line. To set it up
+  on a machine, run `./install.sh`, then add the `statusLine` key that
+  `README.md` shows to `~/.claude/settings.json` and keep every other key.
+  Edit the script here, never the copy in `~/.claude`.
 - Files are copied, never linked, so a change takes effect only after
   `./install.sh` runs again. No file is installed by both this repository
   and dotfiles-desktop.
