@@ -809,7 +809,9 @@ gdb_presets() {
 # after moving it.
 git_include() {
     local include=$SRC/git/gitconfig
-    if git config --global --get-all include.path 2>/dev/null | grep -qxF -- "$include"; then
+    local included
+    included=$(git config --global --get-all include.path 2>/dev/null || :)
+    if grep -qxF -- "$include" <<<"$included"; then
         UNCHANGED=$((UNCHANGED + 1))
         GROUP_SAME=$((GROUP_SAME + 1))
         return 0
