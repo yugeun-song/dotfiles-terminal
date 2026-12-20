@@ -145,13 +145,13 @@ RHEL's default `secure_path` lacks `/usr/local/bin`; there, add it or call
 ## Claude Code status line
 
 `claude/statusline-command.sh` prints the line Claude Code shows below its
-input box, laid out as Neovim's lualine. Each part has a Nerd Font icon, left
-out here, and the line is broken to fit this page:
+input box, laid out as Neovim's lualine. The parts up to the pull request
+have Nerd Font icons, left out here, and the line is broken to fit this page:
 
 ```text
- Opus 5.5 > main 1 2 > ~/dotfiles-terminal > status line design
-    context 18% used, 184k of 1M tokens < 5-hour limit 9% used, resets in 3h 54m
-        < weekly limit 79% used, resets in 2d 0h < effort medium
+ Opus 5.5 > main 1 2 > ~/dotfiles-terminal ╱ status line design
+    context 18% used, 184k of 1M tokens ╱ 5-hour limit 9% used, resets in 3h 54m
+        ╱ weekly limit 79% used, resets in 2d 0h < effort medium
 ```
 
 `install.sh` copies the script to `~/.claude/statusline-command.sh`. Claude
@@ -186,9 +186,8 @@ here, not the installed copy, and run `./install.sh`.
     model's capacity.
   - `5-hour limit` and `weekly limit`: how much of the plan's allowance is
     used, and when the count starts again.
-  - `effort`: the reasoning effort, with a lightning bolt in fast mode.
-- A circle beside each percentage fills as it grows, and it turns red at
-  80% (`alert_percent` in the script).
+  - `effort`: the reasoning effort, with `fast` in fast mode.
+- A percentage turns red at 80% (`alert_percent` in the script).
 - A terminal too narrow for one line gets two. Where even that is not enough,
   the parent directories and the details after each percentage go.
 - The git part changes colour as the prompt does: green when nothing tracked
@@ -198,8 +197,8 @@ here, not the installed copy, and run `./install.sh`.
   the terminal, and the line follows every change of theme. The colour of each
   part is named at the top of the script.
 - Only the model, the git part and the reasoning effort have a background.
-  Elsewhere the icons and the main values carry the colour, and the rest is in
-  the grey Claude Code gives text without a colour of its own.
+  Elsewhere the folder, the pull request and the percentages carry the colour,
+  and the rest is in the grey Claude Code gives text without a colour of its own.
 - Claude Code leaves out what it does not know, and so does the status line.
   The limits appear after a session's first response, and only with a
   claude.ai subscription, not with an API key.

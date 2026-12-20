@@ -2,7 +2,7 @@
 # Claude Code status line, laid out as Neovim's lualine: the model and the
 # reasoning effort at the two ends, the place at the left, the usage at the
 # right. Only the two ends and the git state, coloured as in the p10k prompt,
-# have a background; elsewhere the icons and the main values carry the colour. It uses only the terminal's 16 colours,
+# have a background; elsewhere the folder and the percentages carry the colour. It uses only the terminal's 16 colours,
 # so the terminal repaints the line when its theme changes.
 
 # The width of a name is counted in characters, not bytes.
@@ -19,13 +19,12 @@ git_timeout=1
 
 # Colours: 30 more is the SGR code for text, 40 more for a background. The git
 # ones are the prompt's.
-model_color=6
+model_color=4
 clean_color=2
 changed_color=3
 conflict_color=1
-place_color=4
+place_color=5
 pr_color=3
-session_color=5
 context_color=4
 five_hour_color=2
 week_color=3
@@ -35,49 +34,29 @@ alert_color=1
 black=30
 white=97
 quiet=39
-divider=90
+divider_color=90
+
+divider=╱
 
 # Nerd Font glyphs, as UTF-8 bytes so that any locale prints them.
-end_left=$'\xee\x82\xb0'           # U+E0B0
-thin_left=$'\xee\x82\xb1'          # U+E0B1
-end_right=$'\xee\x82\xb2'          # U+E0B2
-thin_right=$'\xee\x82\xb3'         # U+E0B3
-model_icon=$'\xf3\xb0\x9a\xa9'     # U+F06A9
-home_icon=$'\xf3\xb0\x8b\x9c'      # U+F02DC
-folder_icon=$'\xf3\xb0\x89\x8b'    # U+F024B
-branch_icon=$'\xee\x82\xa0'        # U+E0A0
-behind_icon=$'\xef\x81\xa3'        # U+F063
-ahead_icon=$'\xef\x81\xa2'         # U+F062
-stash_icon=$'\xef\x80\x9c'         # U+F01C
-conflict_icon=$'\xef\x81\xb1'      # U+F071
-staged_icon=$'\xef\x83\xbe'        # U+F0FE
-unstaged_icon=$'\xef\x85\x8b'      # U+F14B
-untracked_icon=$'\xef\x81\x99'     # U+F059
-pr_icon=$'\xef\x90\x87'            # U+F407
-approved_icon=$'\xf3\xb0\x97\xa0'  # U+F05E0
-changes_icon=$'\xf3\xb0\x85\x99'   # U+F0159
-pending_icon=$'\xf3\xb0\x85\x90'   # U+F0150
-draft_icon=$'\xf3\xb0\xb2\xb6'     # U+F0CB6
-session_icon=$'\xf3\xb0\x8d\xa9'   # U+F0369
-context_icon=$'\xee\xbf\x85'       # U+EFC5
-five_hour_icon=$'\xf3\xb0\x85\x90' # U+F0150
-week_icon=$'\xf3\xb0\xa8\xb3'      # U+F0A33
-slow_icon=$'\xf3\xb0\xbe\x86'      # U+F0F86
-medium_icon=$'\xf3\xb0\xbe\x85'    # U+F0F85
-high_icon=$'\xf3\xb0\x93\x85'      # U+F04C5
-fast_icon=$'\xf3\xb0\x89\x81'      # U+F0241
-# A circle that fills in eighths: U+F0766, then U+F0A9E to U+F0AA5.
-gauge_icons=(
-    $'\xf3\xb0\x9d\xa6'
-    $'\xf3\xb0\xaa\x9e'
-    $'\xf3\xb0\xaa\x9f'
-    $'\xf3\xb0\xaa\xa0'
-    $'\xf3\xb0\xaa\xa1'
-    $'\xf3\xb0\xaa\xa2'
-    $'\xf3\xb0\xaa\xa3'
-    $'\xf3\xb0\xaa\xa4'
-    $'\xf3\xb0\xaa\xa5'
-)
+end_left=$'\xee\x82\xb0'          # U+E0B0
+end_right=$'\xee\x82\xb2'         # U+E0B2
+model_icon=$'\xf3\xb0\x9a\xa9'    # U+F06A9
+home_icon=$'\xf3\xb0\x8b\x9c'     # U+F02DC
+folder_icon=$'\xf3\xb0\x89\x8b'   # U+F024B
+branch_icon=$'\xee\x82\xa0'       # U+E0A0
+behind_icon=$'\xef\x81\xa3'       # U+F063
+ahead_icon=$'\xef\x81\xa2'        # U+F062
+stash_icon=$'\xef\x80\x9c'        # U+F01C
+conflict_icon=$'\xef\x81\xb1'     # U+F071
+staged_icon=$'\xef\x83\xbe'       # U+F0FE
+unstaged_icon=$'\xef\x85\x8b'     # U+F14B
+untracked_icon=$'\xef\x81\x99'    # U+F059
+pr_icon=$'\xef\x90\x87'           # U+F407
+approved_icon=$'\xf3\xb0\x97\xa0' # U+F05E0
+changes_icon=$'\xf3\xb0\x85\x99'  # U+F0159
+pending_icon=$'\xf3\xb0\x85\x90'  # U+F0150
+draft_icon=$'\xf3\xb0\xb2\xb6'    # U+F0CB6
 
 # Control characters are removed: a directory or branch name must not be able
 # to send escape sequences to the terminal.
@@ -150,13 +129,13 @@ fill() {
 }
 
 # Starts a part without a background: an arrow ends a filled part before it,
-# and a thin one divides two plain parts.
+# and a divider stands between two plain parts.
 next_left() {
     if [[ -n $background ]]; then
         put "$((background + 30))" "$end_left"
         background=
     elif ((width)); then
-        put "$divider" " $thin_left"
+        put "$divider_color" " $divider"
     fi
 }
 
@@ -280,51 +259,43 @@ build_place() {
     if [[ -n $session ]]; then
         cut_to "$session" "$name_width"
         next_left
-        write_accent "$session_color" " $session_icon"
         write_quiet " $cut"
     fi
 }
 
-# $1 colour, $2 icon, $3 name, $4 percent, $5 detail, left out when empty.
+# $1 colour, $2 name, $3 percent, $4 detail, left out when empty.
 put_usage() {
-    local color=$1 gauge='' step=$((($4 * 8 + 99) / 100))
-    ((step > 8)) && step=8
-    (($4 >= alert_percent)) && color=$alert_color
-    [[ -n $5 ]] && gauge="${gauge_icons[step]} "
-    ((width)) && put "$divider" " $thin_right"
-    write_accent "$color" " $2"
-    write_quiet " $3 "
-    write_accent "$color" "$gauge$4%"
-    [[ -n $5 ]] && write_quiet " used, $5"
+    local color=$1
+    (($3 >= alert_percent)) && color=$alert_color
+    ((width)) && put "$divider_color" " $divider"
+    write_quiet " $2 "
+    write_accent "$color" "$3%"
+    [[ -n $4 ]] && write_quiet " used, $4"
 }
 
 # $1 is full or short: short leaves out the details after each percentage.
 build_usage() {
-    local icon=$medium_icon detail=''
+    local detail=''
     text='' width=0 background=''
     if ((capacity)); then
         [[ $1 == full ]] && detail="$(short_count "$tokens") of $(short_count "$capacity") tokens"
-        put_usage "$context_color" "$context_icon" context $((tokens * 100 / capacity)) "$detail"
+        put_usage "$context_color" context $((tokens * 100 / capacity)) "$detail"
     fi
     if [[ -n $five_hour ]]; then
         detail=''
         [[ $1 == full && -n $five_hour_reset ]] && detail="resets in $(time_left "$five_hour_reset")"
-        put_usage "$five_hour_color" "$five_hour_icon" '5-hour limit' "$five_hour" "$detail"
+        put_usage "$five_hour_color" '5-hour limit' "$five_hour" "$detail"
     fi
     if [[ -n $seven_day ]]; then
         detail=''
         [[ $1 == full && -n $seven_day_reset ]] && detail="resets in $(time_left "$seven_day_reset")"
-        put_usage "$week_color" "$week_icon" 'weekly limit' "$seven_day" "$detail"
+        put_usage "$week_color" 'weekly limit' "$seven_day" "$detail"
     fi
     if [[ -n $effort ]]; then
-        case $effort in
-            low) icon=$slow_icon ;;
-            xhigh | max) icon=$high_icon ;;
-        esac
         put "$((effort_color + 30))" " $end_right"
         fill "$effort_color"
-        write_filled " $icon effort $effort "
-        [[ $fast == true ]] && write_filled "$fast_icon "
+        write_filled " effort $effort "
+        [[ $fast == true ]] && write_filled 'fast '
     fi
 }
 
