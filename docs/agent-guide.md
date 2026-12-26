@@ -1,8 +1,8 @@
 # dotfiles-terminal
 
 Shell, prompt, terminal and debugger configuration: zsh, bash, kitty, tmux,
-gdb, git, the Claude Code status line, and number-base helpers for the node,
-IEx, irb and LuaJIT REPLs.
+gdb, git, the status lines of Claude Code, Antigravity CLI and Codex, and
+number-base helpers for the node, IEx, irb and LuaJIT REPLs.
 
 - `README.md` covers the layout, how `install.sh` places each
   file (mirrored, seeded, managed block or included), and the checks.
@@ -21,10 +21,32 @@ IEx, irb and LuaJIT REPLs.
   `luajit/repl.lua`, `cnum/cnum.rkt`) needs the same change in its page
   under `docs/repl/`. `tests/repl.sh` runs every row of those pages, so a
   page that falls behind the code fails the checks.
-- `claude/statusline-command.sh` is the Claude Code status line. To set it up
-  on a machine, run `./install.sh`, then add the `statusLine` key that
-  `README.md` shows to `~/.claude/settings.json` and keep every other key.
-  Edit the script here, never the copy in `~/.claude`.
+- `claude/statusline-command.sh` is the Claude Code status line. Edit it here,
+  never the copy in `~/.claude`.
+- `claude/settings.json`, `agy/settings.json` and `codex/config.toml` are public.
+  NEVER add a credential, a path of one machine, or a key that ai-global-config
+  sets. `README.md` lists what stays out, and `tests/settings.sh` checks it.
+- `agy/statusline-command.sh` and `codex/statusline.py` show the same line in
+  Antigravity CLI and Codex. They only translate the input and call the
+  installed Claude Code script, so a change of layout or colour belongs in
+  `claude/statusline-command.sh`.
+- Read `docs/status-line-colors.md` before changing a colour of the status lines.
+  They must stay readable in every terminal theme, so never add a colour value or
+  a case for one theme.
+- This repository is public. NEVER commit a credential, personal data, or a value
+  of one machine or person: a host name, a path under a home directory, an account
+  name, a history or session file. Read the whole diff for these before a commit.
+- `packages.txt` holds only names from official repositories, one a line, because
+  dotfiles-desktop reads it too. Other distributions' names go in
+  `packages-names.txt`.
+- `docs/dependencies.md` lists every dependency with its license. Update it with
+  `packages.txt`, and follow its last section before copying anything from another
+  project.
+- Arch is not the only target. Name no path, package or server that only one
+  distribution has without a fallback for the others.
+- Test a change by running the real program on a temporary home, not only its
+  syntax check: kitty with its own `KITTY_CONFIG_DIRECTORY`, a shell with its own
+  `HOME`, another distribution in a container.
 - Files are copied, never linked, so a change takes effect only after
   `./install.sh` runs again. No file is installed by both this repository
   and dotfiles-desktop.

@@ -1,0 +1,35 @@
+model = "gpt-6.2-sol"
+model_reasoning_effort = "high"
+
+[tui]
+theme = "catppuccin-mocha"
+status_line = [
+  "model-with-reasoning",
+  "current-dir",
+  "thread-name",
+  "model",
+  "reasoning",
+  "project-name",
+  "git-branch",
+  "permissions",
+  "used-tokens",
+  "hostname",
+  "pull-request-number",
+  "branch-changes",
+  "run-state",
+  "context-remaining",
+  "context-used",
+  "five-hour-limit",
+  "weekly-limit",
+]
+status_line_use_colors = true
+status_line_provider = { server = "statusline", tool = "statusline" }
+
+[mcp_servers.chrome-devtools]
+command = "npx"
+args = ["-y", "chrome-devtools-mcp@latest", "--isolated"]
+
+# Through a shell, which expands the ~: Codex starts a server's command as is.
+[mcp_servers.statusline]
+command = "sh"
+args = ["-c", "exec python3 -I ~/.codex/statusline.py"]

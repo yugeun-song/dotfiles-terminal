@@ -1,0 +1,78 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(~/.aws/credentials)",
+      "Read(~/.cargo/credentials.toml)",
+      "Read(~/.claude/.credentials.json)",
+      "Read(~/.claude/sessions/*.key)",
+      "Read(~/.codex/auth.json)",
+      "Read(~/.config/chromium/**/Login Data)",
+      "Read(~/.config/gcloud/**)",
+      "Read(~/.config/gh/hosts.yml)",
+      "Read(~/.config/google-chrome/**/Login Data)",
+      "Read(~/.docker/config.json)",
+      "Read(~/.gemini/oauth_creds.json)",
+      "Read(~/.git-credentials)",
+      "Read(~/.gnupg/**)",
+      "Read(~/.hermes/.env)",
+      "Read(~/.hermes/auth.json)",
+      "Read(~/.kube/config)",
+      "Read(~/.local/share/keyrings/**)",
+      "Read(~/.mozilla/firefox/**/key4.db)",
+      "Read(~/.mozilla/firefox/**/logins.json)",
+      "Read(~/.netrc)",
+      "Read(~/.pypirc)",
+      "Read(~/.ssh/id_*)"
+    ]
+  },
+  "model": "opus",
+  "modelSettings": {
+    "claude-opus-5-5": {
+      "effortLevel": "medium",
+      "autoCompactWindow": 1000000
+    },
+    "claude-sonnet-5-5": {
+      "autoCompactWindow": 1000000
+    },
+    "claude-fable-5-2": {
+      "autoCompactWindow": 1000000
+    },
+    "claude-haiku-5-5": {
+      "autoCompactWindow": 1000000
+    },
+    "claude-fable-5-1": {
+      "autoCompactWindow": 1000000
+    },
+    "claude-sonnet-5": {
+      "autoCompactWindow": 1000000
+    },
+    "claude-opus-5": {
+      "autoCompactWindow": 1000000
+    },
+    "claude-fable-5": {
+      "autoCompactWindow": 1000000
+    },
+    "claude-opus-4-8": {
+      "autoCompactWindow": 1000000
+    },
+    "claude-opus-4-7": {
+      "autoCompactWindow": 1000000
+    },
+    "claude-opus-5-6": {
+      "effortLevel": "low"
+    }
+  },
+  "statusLine": {
+    "type": "command",
+    "command": "bash ~/.claude/statusline-command.sh",
+    "refreshInterval": 2
+  },
+  "enabledPlugins": {
+    "clangd-lsp@claude-plugins-official": true,
+    "rust-analyzer-lsp@claude-plugins-official": true
+  },
+  "tui": "fullscreen",
+  "theme": "custom:spaceduck",
+  "switchModelsOnFlag": false,
+  "agentPushNotifEnabled": true
+}

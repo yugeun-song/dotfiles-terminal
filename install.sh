@@ -64,6 +64,8 @@ if [[ ${HOME:-} != /* || ! -d ${HOME:-} ]]; then
 fi
 
 SRC=$(cd -- "$(dirname -- "$(readlink -f -- "$0")")" && pwd)
+# shellcheck source=distro.sh
+. "$SRC/distro.sh"
 STAMP=$(date +%Y%m%d-%H%M%S)
 ROOT_EL=${DOTFILES_ROOT_EL:-/usr/local/bin/el}
 
@@ -163,58 +165,6 @@ tree_lines() {
 
 # ---- premise -------------------------------------------------------------
 
-os_release_field() {
-    local key=$1 file=$2 line value=""
-    # A last line without a newline still counts.
-    while IFS= read -r line || [[ -n $line ]]; do
-        if [[ $line == "$key="* ]]; then
-            value=${line#*=}
-            value=${value#[\"\']}
-            value=${value%[\"\']}
-        fi
-    done <"$file"
-    printf '%s' "$value"
-}
-
-# The family names the package manager messages point at. ID first, then the
-# ID_LIKE words, so a derivative is known by its parent.
-distro_family() {
-    local word
-    for word in "$@"; do
-        case $word in
-            arch | manjaro | endeavouros | cachyos | garuda | artix)
-                echo arch
-                return 0
-                ;;
-            debian | ubuntu | linuxmint | pop | elementary | zorin | kali | raspbian)
-                echo debian
-                return 0
-                ;;
-            fedora | rhel | centos | rocky | almalinux | ol)
-                echo fedora
-                return 0
-                ;;
-            opensuse* | sles | suse)
-                echo suse
-                return 0
-                ;;
-            void)
-                echo void
-                return 0
-                ;;
-            gentoo)
-                echo gentoo
-                return 0
-                ;;
-            alpine)
-                echo alpine
-                return 0
-                ;;
-        esac
-    done
-    return 0
-}
-
 install_hint() {
     case $FAMILY in
         arch) echo "pacman -S $1" ;;
@@ -237,25 +187,15 @@ version_of() {
 }
 
 check_premise() {
-    local os=${DOTFILES_OS_RELEASE:-} f id like tool package sys session session_env help missing=""
-    local -a words=()
+    local os f tool package sys probe session session_env help missing=""
+    os=$(os_release_file)
     if [[ -z $os ]]; then
-        for f in /etc/os-release /usr/lib/os-release; do
-            if [[ -r $f ]]; then
-                os=$f
-                break
-            fi
-        done
-    fi
-    if [[ -z $os || ! -r $os ]]; then
         PROBLEMS+=("no readable os-release, so the distribution is unknown")
     else
-        id=$(os_release_field ID "$os")
-        like=$(os_release_field ID_LIKE "$os")
         PRETTY=$(os_release_field PRETTY_NAME "$os")
-        PRETTY=${PRETTY:-${id:-an unknown system}}
-        read -ra words <<<"$id $like"
-        FAMILY=$(distro_family "${words[@]}")
+        PRETTY=${PRETTY:-$(os_release_field ID "$os")}
+        PRETTY=${PRETTY:-an unknown system}
+        FAMILY=$(distro_family "$os")
         if [[ -z $FAMILY ]]; then
             PROBLEMS+=("$PRETTY is not a distribution this repository recognises (Arch, Debian/Ubuntu, Fedora/RHEL, openSUSE, Void, Gentoo, Alpine)")
         fi
@@ -263,7 +203,9 @@ check_premise() {
 
     for tool in "zsh:zsh:the shell this configures" "kitty:kitty:the terminal kitty.conf is for" \
         "nvim:neovim:the editor, man pager and scrollback pager" \
-        "git:git:the git include, and telling this repository's files from others"; do
+        "git:git:the git include, and telling this repository's files from others" \
+        "cmp:diffutils:comparing files" "find:findutils:listing files" "awk:gawk:reading them" \
+        "flock:util-linux:keeping a second install out"; do
         IFS=: read -r f package _ <<<"$tool"
         if ! command -v "$f" >/dev/null 2>&1; then
             PROBLEMS+=("$f is not installed (${tool##*:}); install it: $(install_hint "$package")")
@@ -285,14 +227,19 @@ check_premise() {
     fi
 
     # zsh reads every startup file from ZDOTDIR when it is set, so a ~/.zshrc
-    # written here would be ignored. -f still reads the system zshenv.
+    # written here would be ignored. -f still reads the system zshenv. It is asked
+    # in a home that has a ~/.zshenv, as this one will: Alpine's sets ZDOTDIR only
+    # where there is none.
     if [[ -n ${ZDOTDIR:-} && ${ZDOTDIR%/} != "${HOME%/}" ]]; then
         PROBLEMS+=("ZDOTDIR is $(tilde "$ZDOTDIR"), so zsh would ignore ~/.zshrc; unset it or set it to \$HOME")
     elif command -v zsh >/dev/null 2>&1; then
+        probe=$(mktemp -d "${TMPDIR:-/tmp}/dotfiles-terminal.XXXXXX")
+        : >"$probe/.zshenv"
         # shellcheck disable=SC2016 # zsh expands it, not this shell
-        sys=$(env -i HOME="$HOME" PATH="$PATH" zsh -f -c 'print -r -- "${ZDOTDIR-}"' 2>/dev/null) || sys=""
-        if [[ -n $sys && ${sys%/} != "${HOME%/}" ]]; then
-            PROBLEMS+=("the system zshenv sets ZDOTDIR to $sys, so zsh would ignore ~/.zshrc")
+        sys=$(env -i HOME="$probe" PATH="$PATH" zsh -f -c 'print -r -- "${ZDOTDIR-}"' 2>/dev/null) || sys=""
+        rm -rf -- "$probe"
+        if [[ -n $sys && ${sys%/} != "$probe" ]]; then
+            PROBLEMS+=("the system zshenv sets ZDOTDIR to ${sys/#"$probe"/\~}, so zsh would ignore ~/.zshrc")
         fi
     fi
 
@@ -319,11 +266,12 @@ check_premise() {
 }
 
 # Even nvim --version creates ~/.local/state/nvim/nvim.log unless its log goes
-# elsewhere, and --check promises to write nothing.
+# elsewhere, kitty --version (0.32) its configuration directory, and --check
+# promises to write nothing.
 premise_line() {
     local line="premise: $PRETTY ($FAMILY family)" tool v
     for tool in zsh kitty nvim git; do
-        v=$(NVIM_LOG_FILE=/dev/null version_of "$tool" --version)
+        v=$(NVIM_LOG_FILE=/dev/null KITTY_CONFIG_DIRECTORY=/dev/null version_of "$tool" --version)
         line+=", $tool${v:+ $v}"
     done
     printf '%s✓%s %s\n' "$GREEN" "$RESET" "$line"
@@ -650,6 +598,37 @@ seed_file() {
     write_file "$src" "$dst" "$name"
 }
 
+# Only adds what the tool's file lacks (settings.py): the tool, and
+# ai-global-config for its approval settings, write to the same file.
+settings_file() {
+    local rel=$1 dst=$2 name out status=0 added kept
+    name=$(tilde "$dst")
+    out=$(python3 "$SRC/settings.py" --check "$SRC/$rel" "$dst" 2>&1) || status=$?
+    if ((status)); then
+        ((status == 3)) && out="Python's tomlkit is not installed"
+        NOTES+=("the settings of $rel were not added to $name: ${out##*$'\n'}")
+        return 0
+    fi
+    kept=$(sed -n 's/^~ //p' <<<"$out")
+    if [[ -n $kept ]]; then NOTES+=("$name keeps its own value of: ${kept//$'\n'/, }"); fi
+    added=$(grep -c '^+ ' <<<"$out" || :)
+    if ((added == 0)); then
+        UNCHANGED=$((UNCHANGED + 1))
+        GROUP_SAME=$((GROUP_SAME + 1))
+        return 0
+    fi
+    if [[ $MODE == check ]]; then
+        todo "${YELLOW}missing $added settings in $name$RESET"
+        return 0
+    fi
+    if [[ -f $dst ]]; then cp -p -- "$dst" "$dst.bak-$STAMP" || stop "could not back up $name"; fi
+    python3 "$SRC/settings.py" "$SRC/$rel" "$dst" >/dev/null || stop "could not write $name"
+    INSTALLED=$((INSTALLED + 1))
+    GROUP_WROTE=$((GROUP_WROTE + 1))
+    branch "$GREEN✓$RESET $added settings added to $name"
+    if [[ -f $dst.bak-$STAMP ]]; then branch "${DIM}the previous file is $(tilde "$dst.bak-$STAMP")$RESET"; fi
+}
+
 # A checkout without the executable bit (core.fileMode=false, an archive)
 # still gives an el that runs.
 ensure_executable() {
@@ -874,7 +853,7 @@ doctor() {
         "gdb:the gdb presets" "node:the node REPL helpers" "iex:the IEx helpers" "irb:the irb helpers" \
         "luajit:the LuaJIT REPL helpers" \
         "fastfetch:fastfetch/config.jsonc" "yazi:yazi/theme.toml" "gh:git credentials for GitHub" \
-        "jq:the Claude Code status line"; do
+        "jq:the status lines of the AI tools"; do
         command -v "${tool%%:*}" >/dev/null 2>&1 || missing+=("${tool%%:*} (${tool#*:})")
     done
     if ((NO_PWNDBG)); then missing+=("pwndbg in ~/pwndbg or /usr/share/pwndbg (gdb runs plain)"); fi
@@ -923,7 +902,11 @@ step file tmux/tmux.conf "$CONFIG/tmux/tmux.conf"
 step exe bin/el "$HOME/.local/bin/el"
 step exe cnum/cnum.rkt "$HOME/.local/bin/cnum"
 step file npm/npmrc "$HOME/.npmrc"
+step file claude/statusline-colors.sh "$HOME/.claude/statusline-colors.sh"
 step file claude/statusline-command.sh "$HOME/.claude/statusline-command.sh"
+step file claude/themes/spaceduck.json "$HOME/.claude/themes/spaceduck.json"
+step file agy/statusline-command.sh "$HOME/.gemini/antigravity-cli/statusline-command.sh"
+step file codex/statusline.py "$HOME/.codex/statusline.py"
 step file iex/iex.exs "$HOME/.iex.exs"
 step file irb/irbrc "$HOME/.irbrc"
 step file zsh/zshenv "$HOME/.zshenv"
@@ -932,17 +915,23 @@ step file zsh/zshrc "$HOME/.zshrc"
 step file bash/bashrc "$HOME/.bashrc"
 step gone shell/debug.sh "$HOME/.config/debug-max/debug-max.sh"
 step seed zsh/p10k.zsh "$HOME/.p10k.zsh"
+# After the files these settings name.
+step settings claude/settings.json "$HOME/.claude/settings.json"
+step settings agy/settings.json "$HOME/.gemini/antigravity-cli/settings.json"
+step settings codex/config.toml "$HOME/.codex/config.toml"
 step gdb "" "the gdb presets block"
 step git git/gitconfig "the global git include"
 step ri irb/irbrc "the irb helpers' documentation"
 step el bin/el "the root copy of el in $ROOT_EL"
 
 # The group a step's branches go under: its own directory, "home files" for
-# the single files, "gdb, git and irb" for the three managed entries.
+# the single files, "AI tool settings" for the merged ones, "gdb, git and irb"
+# for the three managed entries.
 group_of() {
     case ${STEP_KIND[$1]} in
         dir) tilde "${STEP_DST[$1]}" ;;
         file | exe | seed | gone) printf 'home files' ;;
+        settings) printf 'AI tool settings' ;;
         gdb | git | ri) printf 'gdb, git and irb' ;;
         *) printf '' ;;
     esac
@@ -958,6 +947,7 @@ run_step() {
             ;;
         dir) mirror_dir "${STEP_SRC[i]}" "${STEP_DST[i]}" ;;
         seed) seed_file "${STEP_SRC[i]}" "${STEP_DST[i]}" ;;
+        settings) settings_file "${STEP_SRC[i]}" "${STEP_DST[i]}" ;;
         gone) retire_file "${STEP_SRC[i]}" "${STEP_DST[i]}" ;;
         gdb) gdb_presets ;;
         git) git_include ;;
@@ -978,7 +968,7 @@ finish() {
     if [[ $MODE == install ]] && ((code != 0 && STEP < ${#STEP_KIND[@]})); then
         for ((i = STEP; i < ${#STEP_KIND[@]}; i++)); do
             case ${STEP_KIND[i]} in
-                dir | file | exe | seed | gone) rest+=("$(tilde "${STEP_DST[i]}")") ;;
+                dir | file | exe | seed | settings | gone) rest+=("$(tilde "${STEP_DST[i]}")") ;;
                 *) rest+=("${STEP_DST[i]}") ;;
             esac
         done

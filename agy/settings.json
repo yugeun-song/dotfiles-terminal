@@ -1,0 +1,8 @@
+{
+  "model": "Gemini Neon (Medium)",
+  "statusLine": {
+    "type": "command",
+    "command": "bash ~/.gemini/antigravity-cli/statusline-command.sh",
+    "enabled": true
+  }
+}

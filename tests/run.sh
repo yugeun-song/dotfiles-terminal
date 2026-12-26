@@ -21,14 +21,14 @@ if have shellcheck; then
     # too, is checked as bash here and parsed by zsh below. SC1090 and SC1091:
     # bashrc sources files that exist only at run time.
     out=$({
-        shellcheck -x install.sh bootstrap.sh bin/el node/node.sh claude/statusline-command.sh tests/run.sh tests/install.sh tests/fzf.sh tests/path.sh tests/history.sh tests/ssh.sh packages.sh tests/packages.sh tests/repl.sh tests/statusline.sh
-        shellcheck -s sh shell/man.sh shell/history.sh shell/ssh.sh luajit/luajit.sh
+        shellcheck -x install.sh distro.sh bootstrap.sh bin/el node/node.sh claude/statusline-colors.sh claude/statusline-command.sh agy/statusline-command.sh tests/run.sh tests/install.sh tests/fzf.sh tests/path.sh tests/history.sh tests/ssh.sh packages.sh tests/packages.sh tests/repl.sh tests/statusline.sh tests/settings.sh
+        shellcheck -s sh shell/man.sh shell/history.sh shell/ssh.sh shell/palette.sh luajit/luajit.sh
         shellcheck -s bash shell/debug.sh
         shellcheck shell/path.sh
         shellcheck -s bash -e SC1090,SC1091 bash/bashrc
     } 2>&1)
     if [[ -z $out ]]; then
-        echo "PASS  shellcheck: 22 scripts"
+        echo "PASS  shellcheck: 27 scripts"
     else
         fail "shellcheck:"
         echo "$out" | head -40
@@ -39,18 +39,18 @@ fi
 
 if have zsh; then
     bad=0
-    for f in zsh/zshrc zsh/zshenv zsh/zprofile zsh/config/caps-lock.zsh zsh/p10k.zsh shell/path.sh shell/debug.sh; do
+    for f in zsh/zshrc zsh/zshenv zsh/zprofile zsh/config/caps-lock.zsh zsh/p10k.zsh shell/path.sh shell/palette.sh shell/debug.sh; do
         zsh -n "$f" || bad=1
     done
-    if ((bad)); then fail "zsh syntax"; else echo "PASS  zsh syntax: 7 files"; fi
+    if ((bad)); then fail "zsh syntax"; else echo "PASS  zsh syntax: 8 files"; fi
 else
     echo "SKIP  zsh syntax: zsh is not installed"
 fi
 
 if out=$(python3 -c 'import ast, sys
 for f in sys.argv[1:]:
-    ast.parse(open(f, encoding="utf-8").read(), f)' gdb/presets.py kitty/search.py kitty/scroll_mark.py 2>&1); then
-    echo "PASS  python syntax: 3 files"
+    ast.parse(open(f, encoding="utf-8").read(), f)' gdb/presets.py kitty/search.py kitty/scroll_mark.py kitty/palette_watcher.py codex/statusline.py settings.py 2>&1); then
+    echo "PASS  python syntax: 6 files"
 else
     fail "python syntax:"
     echo "$out"
@@ -129,11 +129,11 @@ formatted() {
         echo "$out" | head -40
     fi
 }
-formatted shell shfmt -d ./*.sh tests/*.sh shell/*.sh claude/*.sh bin/el node/node.sh luajit/luajit.sh bash/bashrc
+formatted shell shfmt -d ./*.sh tests/*.sh shell/*.sh claude/*.sh agy/*.sh bin/el node/node.sh luajit/luajit.sh bash/bashrc
 formatted lua stylua --check luajit/repl.lua
 formatted "javascript and jsonc" oxfmt --check node/repl.js fastfetch/config.jsonc
 formatted ruby rubocop irb/irbrc
-formatted python ruff format --no-cache --check gdb/presets.py
+formatted python ruff format --no-cache --check gdb/presets.py kitty/palette_watcher.py codex/statusline.py settings.py
 formatted toml taplo fmt --check yazi/theme.toml
 formatted elixir mix format --check-formatted iex/iex.exs
 formatted markdown rumdl check README.md docs
@@ -144,6 +144,7 @@ tests/repl.sh || failed=1
 tests/ssh.sh || failed=1
 tests/fzf.sh || failed=1
 tests/statusline.sh || failed=1
+tests/settings.sh || failed=1
 tests/packages.sh || failed=1
 tests/install.sh || failed=1
 

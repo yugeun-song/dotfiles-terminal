@@ -40,11 +40,13 @@ lacks() {
 same() { if cmp -s -- "$2" "$3"; then pass; else fail "$1: $2 differs from $3"; fi; }
 differs() { if cmp -s -- "$2" "$3"; then fail "$1: $2 equals $3"; else pass; fi; }
 
-# PATHs without kitty, and without nvim, for the missing-premise cases.
-mkdir -p "$WORK/nokitty" "$WORK/nonvim"
-for f in /usr/bin/*; do
-    [[ ${f##*/} == kitty ]] || ln -s "$f" "$WORK/nokitty/${f##*/}"
-    [[ ${f##*/} == nvim ]] || ln -s "$f" "$WORK/nonvim/${f##*/}"
+# PATHs without kitty, nvim, and cmp (minimal images of Fedora lack it), for the
+# missing-premise cases.
+mkdir -p "$WORK/nokitty" "$WORK/nonvim" "$WORK/nocmp"
+for f in /usr/bin/* /bin/*; do
+    [[ ${f##*/} == kitty ]] || ln -sfn "$f" "$WORK/nokitty/${f##*/}"
+    [[ ${f##*/} == nvim ]] || ln -sfn "$f" "$WORK/nonvim/${f##*/}"
+    [[ ${f##*/} == cmp ]] || ln -sfn "$f" "$WORK/nocmp/${f##*/}"
 done
 
 # Answers prompts on a pty: each answer is sent when the next prompt appears.
@@ -94,7 +96,7 @@ setup() {
     printf '#!/bin/sh\necho "   * user-specific init file: $HOME/.gdbinit"\n' >"$T/bin/gdb"
     printf '#!/bin/sh\nprintf "CaskaydiaCove Nerd Font Mono\\nPretendard\\n"\n' >"$T/bin/fc-list"
     chmod +x "$T/bin/"*
-    TPATH=$T/bin:/usr/bin
+    TPATH=$T/bin:/usr/bin:/bin
 }
 
 # The installer with a clean environment; extra NAME=value pairs before "--".
@@ -180,7 +182,7 @@ run
 is "re-run" "$code" 0
 has "re-run installs nothing" "$out" "everything is in place (0 written,"
 # shellcheck disable=SC2088 # the installer prints the ~ itself
-has "an unchanged directory is one line" "$out" "~/.config/kitty  5 unchanged"
+has "an unchanged directory is one line" "$out" "~/.config/kitty  6 unchanged"
 is "re-run touches nothing" "$(tree | grep -v '/dotfiles-terminal/lock ')" "$(grep -v '/dotfiles-terminal/lock ' <<<"$before")"
 run --check
 is "--check when current" "$code" 0
@@ -321,6 +323,11 @@ has "kitty missing names Arch's package" "$out" "install it: pacman -S kitty"
 is "kitty missing writes nothing" "$(entries)" ".oh-my-zsh "
 
 setup
+TPATH=$T/bin:$WORK/nocmp
+run
+is "cmp missing writes nothing" "$code:$(entries)" "1:.oh-my-zsh "
+has "cmp missing names its package" "$out" "install it: pacman -S diffutils"
+setup
 TPATH=$T/bin:$WORK/nonvim
 printf 'ID=debian\nPRETTY_NAME="Debian GNU/Linux 13"\n' >"$T/os-release"
 run
@@ -420,7 +427,7 @@ same "a debug-max block opened twice leaves the file" "$T/home/.gdbinit" "$T/gdb
 setup
 find "$T/repo" -path "$T/repo/.git" -prune -o -type f -exec chmod g+w {} +
 run
-is "nothing installed is writable by others" "$(find "$T/home" -type f -perm /022 | wc -l)" 0
+is "nothing installed is writable by others" "$(find "$T/home" -path "$T/home/.oh-my-zsh" -prune -o -type f -perm /022 -print | wc -l)" 0
 chmod g+w "$T/home/.zshrc"
 run --check
 has "--check: an installed file writable by others" "$out" "writable by others: ~/.zshrc"
@@ -459,6 +466,23 @@ run
 if [[ -e "$T/home/.config/debug-max/debug-max.sh" ]]; then pass; else fail "a changed copy is kept"; fi
 # shellcheck disable=SC2088 # the installer prints the ~ itself
 has "and pointed out" "$out" "~/.config/debug-max/debug-max.sh is no longer read by the shells"
+
+# ---- the AI tool settings ----
+# Added where the tool's file lacks them; what is there stays.
+setup
+mkdir -p "$T/home/.claude"
+echo '{"model": "mine", "includeGitInstructions": false}' >"$T/home/.claude/settings.json"
+run --check
+has "--check counts the missing settings" "$out" "settings in ~/.claude/settings.json"
+is "and adds none" "$(jq -r 'keys | length' "$T/home/.claude/settings.json")" 2
+run
+is "a value that is there stays" "$(jq -c '[.model, .includeGitInstructions]' "$T/home/.claude/settings.json")" '["mine",false]'
+is "a missing one is added" "$(jq -r .statusLine.command "$T/home/.claude/settings.json")" "bash ~/.claude/statusline-command.sh"
+has "the difference is named" "$out" "/.claude/settings.json keeps its own value of: model"
+is "the previous file is kept" "$(cat "$T"/home/.claude/settings.json.bak-* | jq -r .model)" mine
+is "a new file is private" "$(stat -c %a "$T/home/.gemini/antigravity-cli/settings.json")" 600
+run
+has "a second run adds nothing" "$out" "(0 written,"
 
 if ((failed)); then
     echo "FAIL  install: $failed of $((passed + failed)) checks"

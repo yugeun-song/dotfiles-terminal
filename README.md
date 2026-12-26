@@ -1,57 +1,70 @@
 # dotfiles-terminal
 
 Shell, prompt, terminal and debugger configuration: zsh, bash, kitty, tmux,
-gdb, git, the Claude Code status line, and number-base helpers for the node,
-IEx, irb and LuaJIT REPLs. The desktop (Hyprland, the bar, the session) lives in
+gdb, git, the settings and status lines of Claude Code, Antigravity CLI and Codex,
+and number-base helpers for the node, IEx, irb and LuaJIT REPLs. The desktop (Hyprland, the bar, the session) lives in
 [dotfiles-desktop](https://github.com/yugeun-song/dotfiles-desktop); no file
 is installed by both.
 
 ## Premise
 
 A recognised distribution with GNU coreutils, zsh with Oh My Zsh,
-powerlevel10k and its two plugins, kitty, nvim and git. Arch is tested. Its
-derivatives and Debian/Ubuntu, Fedora/RHEL, openSUSE, Void, Gentoo and
-Alpine (derivatives known by `ID_LIKE`) are recognised but untested: a
-missing program is named with that package manager's command. `install.sh`
-checks the premise first and writes nothing when it is not met, an
+powerlevel10k and its two plugins, kitty, nvim and git. `distro.sh` tells the
+distribution from `os-release` (`ID`, then `ID_LIKE` for a derivative).
+
+| Family | Packages | Tested |
+| --- | --- | --- |
+| Arch | installed | daily use |
+| Debian/Ubuntu, Fedora/RHEL, openSUSE | installed | first install and every suite, in containers |
+| Alpine | named, with the command | every suite, in a container |
+| Void, Gentoo | named, with the command | no |
+
+`install.sh` checks the premise first and writes nothing when it is not met, an
 unrecognised distribution included. Within it, the files adapt: fzf's two
 scripts come from the distribution's files, or from `fzf --zsh` where those
-are incomplete; pwndbg from `~/pwndbg` or `/usr/share/pwndbg`. Optional
-tools (eza, fzf, tmux, wl-copy, gdb, pwndbg, node, IEx, irb, LuaJIT, fastfetch,
-yazi, gh, jq, the two fonts) are listed by the closing doctor line when missing; each
-feature does without its tool.
+are incomplete; pwndbg from `~/pwndbg` or `/usr/share/pwndbg`. The closing doctor
+line names the optional tools that are missing; each feature does without its
+tool. [docs/dependencies.md](docs/dependencies.md) lists what is needed, what is
+optional, and every license.
 
 ## Layout
 
 ```text
 zsh/          zshrc, zshenv, zprofile, p10k.zsh (the prompt), config/caps-lock.zsh
 bash/         bashrc, for rescue shells and containers
-shell/        path.sh (PATH order), man.sh, ssh.sh (ssh in kitty), debug.sh, history.sh, for both shells
+shell/        path.sh (PATH order), man.sh, ssh.sh (ssh in kitty), palette.sh, debug.sh, history.sh, for both shells
 bin/          el: eza's long listing as a script sudo can run
 cnum/         cnum.rkt: a calculator in Racket with C's syntax and C's numbers
-kitty/        kitty.conf, ssh.conf, the spaceduck palette, the search kitten
-claude/       statusline-command.sh: the Claude Code status line
+kitty/        kitty.conf, ssh.conf, the spaceduck palette, the search kitten, the palette watcher
+claude/       Claude Code: settings.json, the spaceduck theme, the status line
+agy/          Antigravity CLI: settings.json, the same status line
+codex/        Codex: config.toml, the same status line and the items of its own
+settings.py   adds those settings to the files of the three tools
 tmux/ npm/ fastfetch/ yazi/ git/ gdb/ node/ iex/ irb/ luajit/
-docs/         repl/: every case of the REPL helpers, replayed by tests/repl.sh
+docs/         status-line-colors.md, dependencies.md, repl/ (each case replayed by tests/repl.sh)
 install.sh    places the files (below)
 bootstrap.sh  clones what is not a file here, sets the login shell
-packages.txt  what install.sh installs first (packages.sh)
+packages.txt  what install.sh installs first (packages.sh); packages-names.txt: its names elsewhere
+distro.sh     tells the distribution, for both
 tests/        run.sh: static checks, formatters, the REPL helpers, the fzf lookup, the installer suite
 ```
 
 ## Install
 
 ```sh
-./bootstrap.sh          # once, first: Oh My Zsh and the rest, the nvim config, zsh as login shell
-./install.sh            # every time a file here changes
+./install.sh            # new machine: installs the packages, then asks for bootstrap.sh
+./bootstrap.sh          # once: Oh My Zsh and the rest, the nvim config, zsh as login shell
+./install.sh            # places the files; again every time one here changes
 ./install.sh --check    # what is behind or conflicting; writes nothing
 ./install.sh --force    # overwrite conflicts without asking
 ```
 
-On Arch, `install.sh` first installs what `packages.txt` names and the
-system lacks (`packages.sh`: pacman, in a terminal, never a reinstall),
-since that is what meets the premise. dotfiles-desktop's `install.sh` runs
-this one as well.
+`install.sh` first installs what `packages.txt` names and the system lacks
+(`packages.sh`, from the official
+repositories, with pacman, apt, dnf or zypper, in a terminal), since that is what
+meets the premise. It never reinstalls or upgrades anything, names what no enabled
+repository has, and installs nothing on an image-based system (Fedora Atomic,
+openSUSE MicroOS, SteamOS). dotfiles-desktop's `install.sh` runs this one as well.
 
 Each step prints a tree of what it wrote (✓) or found in conflict (✗), in
 colour on a terminal unless `NO_COLOR` is set. `bootstrap.sh` sets the login
@@ -132,7 +145,7 @@ RHEL's default `secure_path` lacks `/usr/local/bin`; there, add it or call
   `straceall`, `ltraceall`, `lddebug`, `perfstat`, `norand`, `lastcore`,
   `elfinfo` (`debughelp` lists them). It keeps cores on (`ulimit -c
   unlimited`) for what runs from a terminal and points `DEBUGINFOD_URLS` at
-  Arch's server. It replaces `~/.config/debug-max/debug-max.sh`, which no
+  the servers the distribution lists in `/etc/debuginfod`. It replaces `~/.config/debug-max/debug-max.sh`, which no
   repository owned; `install.sh` removes that copy.
 - kitty's scrollback pager (ctrl+shift+h, ctrl+shift+g) is nvim on a file in
   nvim's private temporary directory, removed when it exits, and without
@@ -141,6 +154,26 @@ RHEL's default `secure_path` lacks `/usr/local/bin`; there, add it or call
   integration, `kitten`, terminfo); `command ssh` bypasses it. `kitty/ssh.conf`
   turns connection sharing off and sends loopback hosts (kbuildlab's guests
   cannot unpack the kitten's archive) to plain ssh as `xterm-256color`.
+
+## AI tool settings
+
+`claude/settings.json`, `agy/settings.json` and `codex/config.toml` hold the
+settings of Claude Code, Antigravity CLI and Codex that are worth having on every
+machine. The tools write to their settings files themselves, so `install.sh` only
+adds the keys a file lacks and never changes a value that is there; it names the
+ones that differ. To take a value from here, remove that key from the tool's file
+and run `./install.sh`. The previous file stays as `.bak-STAMP`.
+
+These stay out, and `tests/settings.sh` fails when one gets in:
+
+- Credentials, tokens and anything else that must not be public.
+- What holds on one machine only: paths under a home directory, trusted projects,
+  approved commands, plugins and hooks installed from a local directory.
+- What [ai-global-config](https://github.com/yugeun-song/ai-global-config) sets:
+  the approval settings, `includeGitInstructions` and the global instructions.
+
+TOML needs Python's tomlkit (`python-tomlkit` on Arch, `python3-tomlkit` on
+Debian and Fedora); without it, `install.sh` leaves Codex's file alone.
 
 ## Claude Code status line
 
@@ -154,25 +187,14 @@ have Nerd Font icons, left out here, and the line is broken to fit this page:
         ╱ weekly limit 79% used, resets in 2d 0h < effort medium
 ```
 
-`install.sh` copies the script to `~/.claude/statusline-command.sh`. Claude
-Code runs it only when `~/.claude/settings.json` names it, and `install.sh`
-never writes that file, because Claude Code and other tools keep their own
-settings there. So add this key by hand, once per machine, beside the keys
-already in the file:
-
-```json
-"statusLine": {
-  "type": "command",
-  "command": "bash ~/.claude/statusline-command.sh",
-  "refreshInterval": 2
-}
-```
-
+`install.sh` copies the script and `statusline-colors.sh` to `~/.claude`, and
+`claude/settings.json` holds the `statusLine` key that turns it on.
 `refreshInterval` runs the script every 2 seconds, so a change in the working
 tree shows without a message to Claude. Keep it above `git_timeout` in the
 script.
 
-To turn the status line off, remove the key. To change it, edit the script
+To turn the status line off, give `statusLine` the command `true`, which
+prints nothing; a key that is gone comes back with the next `./install.sh`. To change it, edit the script
 here, not the installed copy, and run `./install.sh`.
 
 - At the left: the model; in a git repository the branch and, each with its
@@ -193,12 +215,14 @@ here, not the installed copy, and run `./install.sh`.
 - The git part changes colour as the prompt does: green when nothing tracked
   has changed, the theme's third colour (yellow in most, purple in spaceduck)
   with staged or unstaged changes. Conflicts turn it red.
-- The script uses only the terminal's 16 colours, so it needs no setting in
-  the terminal, and the line follows every change of theme. The colour of each
-  part is named at the top of the script.
+- The script uses only the terminal's own colours and has no theme of its own.
+  Each part has a role, and the script gives the roles colours that can be read on
+  the background and told apart, whatever the theme.
+  [docs/status-line-colors.md](docs/status-line-colors.md) explains how, and what
+  to keep in mind when changing a colour. In kitty the line follows a new theme at
+  once; in other terminals, at the tool's next start.
 - Only the model, the git part and the reasoning effort have a background.
-  Elsewhere the folder, the pull request and the percentages carry the colour,
-  and the rest is in the grey Claude Code gives text without a colour of its own.
+  Elsewhere each part has text of its own colour, bold where the value is.
 - Claude Code leaves out what it does not know, and so does the status line.
   The limits appear after a session's first response, and only with a
   claude.ai subscription, not with an API key.
@@ -208,6 +232,48 @@ here, not the installed copy, and run `./install.sh`.
 `tests/statusline.sh` runs the script on sample input. The
 [Claude Code documentation](https://code.claude.com/docs/en/statusline) lists
 every field the script can read.
+
+## Antigravity CLI status line
+
+`agy/statusline-command.sh` shows the Claude Code status line in Antigravity
+CLI (`agy`). It rewrites the JSON `agy` sends as the JSON Claude Code sends and
+runs `~/.claude/statusline-command.sh` on it, so a change to that script shows
+in both. `install.sh` copies it to `~/.gemini/antigravity-cli/`, and
+`agy/settings.json` turns it on.
+
+- A second line names the mode (`accept edits`, `auto` or `plan`), because a
+  custom status line replaces the one where `agy` shows it.
+- The limits are those of the model's group: one for Gemini models, one for
+  the others.
+- `agy` runs the script when its own state changes, not on a timer, so a
+  change in the working tree shows at the next such change.
+- `context` counts against the model's capacity. The percentage in `agy`'s
+  `/context` counts against the size at which it compacts the conversation, so
+  it is higher.
+
+The [Antigravity CLI documentation](https://antigravity.google/docs/cli/statusline)
+lists every field.
+
+## Codex status line
+
+`codex/statusline.py` shows the Claude Code status line in Codex, with a second
+line for the items chosen in Codex's `/statusline` that the first one does not
+show, such as the permissions, the run state and the host. Codex draws a custom
+footer only from an MCP server, so the script is one: it runs
+`~/.claude/statusline-command.sh` and answers with its text and colours.
+`install.sh` copies it to `~/.codex/`, and `codex/config.toml` registers and
+selects it.
+
+- `/statusline`, then **Choose a status line provider**, switches between this
+  and Codex's own footer. Choosing it again also restarts it after an error.
+- Codex reads it about once a second. The git items on the second line are up
+  to 5 seconds old, and the pull request, which `gh` looks up, up to 5 minutes.
+- Codex does not tell the script how wide the terminal is, so a narrow one
+  breaks the line between its parts instead of leaving out details.
+- Codex does not pass on `task-progress`, so that item never shows.
+
+The [guide that comes with Codex](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/skills/src/assets/samples/create-statusline/SKILL.md)
+describes what the server receives and may answer.
 
 ## Git
 
@@ -291,4 +357,5 @@ conflicts through a pty. `tests/fzf.sh` runs zshrc's fzf block on a fake
 root laid out as each distribution does.
 
 Third-party files (the p10k configuration, the spaceduck palette, the search
-kitten) keep their own licenses; see `THIRD-PARTY-NOTICES`.
+kitten) keep their own licenses; see `THIRD-PARTY-NOTICES`
+and `docs/dependencies.md`.
