@@ -1,5 +1,7 @@
-# What these files configure or call, from Arch's official repositories:
-# packages.sh installs the missing ones before install.sh checks its premise.
+# What these files configure or call, from Arch's official repositories, one name
+# a line (dotfiles-desktop reads this list too). packages.sh installs the missing
+# ones before install.sh checks its premise; packages-names.txt has the names of
+# other distributions. docs/dependencies.md says what each is for.
 # Oh My Zsh, powerlevel10k and its two plugins come from git (bootstrap.sh),
 # not from here.
 
@@ -8,6 +10,9 @@ zsh
 kitty
 neovim
 git
+diffutils
+findutils
+util-linux
 
 # Optional: each feature does without its tool (the doctor names it).
 eza
@@ -24,6 +29,7 @@ luajit
 fastfetch
 yazi
 jq
+python-tomlkit
 github-cli
 glow
 ltrace

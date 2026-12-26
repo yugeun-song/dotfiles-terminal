@@ -11,7 +11,12 @@
 
 # Auto-download debug symbols AND source for glibc/libraries/kernel on demand
 # (used by gdb, valgrind, eu-*, perf). Keep any value already set by the system.
-export DEBUGINFOD_URLS="${DEBUGINFOD_URLS:-https://debuginfod.archlinux.org}"
+# Otherwise take the servers the distribution lists, as its own login script
+# does, or else elfutils' server, which asks those of the distributions.
+if [ -z "${DEBUGINFOD_URLS:-}" ]; then
+    DEBUGINFOD_URLS=$(find /etc/debuginfod -name '*.urls' -exec cat {} + 2>/dev/null | tr '\n' ' ')
+    export DEBUGINFOD_URLS="${DEBUGINFOD_URLS:-https://debuginfod.elfutils.org/}"
+fi
 export DEBUGINFOD_PROGRESS=1 # show a progress bar while fetching
 
 # Always keep a core dump when something crashes (systemd-coredump collects it;

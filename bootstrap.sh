@@ -56,6 +56,10 @@ cleanup() {
 }
 trap cleanup EXIT
 
+as_root() {
+    if ((EUID == 0)); then "$@"; else sudo "$@"; fi
+}
+
 fail=0
 
 clone() {
@@ -141,7 +145,14 @@ if [[ -d "$NVIM_SRC" && ! -e "$NVIM_LINK" ]]; then
 fi
 
 # A fresh account gets bash; zshrc only applies once zsh is the login shell.
+# Fedora finds it as /usr/sbin/zsh first, but lists only its other names.
 ZSH_BIN="$(command -v zsh || true)"
+while read -r candidate; do
+    if grep -qxF "$candidate" /etc/shells 2>/dev/null; then
+        ZSH_BIN=$candidate
+        break
+    fi
+done < <(type -aP zsh)
 CURRENT_SHELL="$(getent passwd "$USER_NAME" | cut -d: -f7)"
 # Fedora and RHEL put chsh in util-linux-user, which minimal installs lack;
 # shadow's usermod is there (Alpine has neither until shadow is installed).
@@ -162,7 +173,7 @@ elif ! grep -qxF "$ZSH_BIN" /etc/shells 2>/dev/null; then
     echo "$ZSH_BIN is missing from /etc/shells, so the login shell was not changed" >&2
     echo "  echo $ZSH_BIN | sudo tee -a /etc/shells" >&2
     fail=1
-elif acquire_sudo && sudo "${set_shell[@]}"; then
+elif acquire_sudo && as_root "${set_shell[@]}"; then
     echo "login shell: $CURRENT_SHELL -> $ZSH_BIN (takes effect at the next login)"
 else
     echo "could not change the login shell; it is still $CURRENT_SHELL" >&2

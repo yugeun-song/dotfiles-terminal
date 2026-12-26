@@ -1,0 +1,13 @@
+# What other distributions call a package of packages.txt, where it differs: Arch's
+# name, then family=name or ID=name as distro.sh and os-release have them. An ID
+# goes before its family. "-" is one the official repositories do not have.
+fastfetch ubuntu=-
+github-cli debian=gh fedora=gh suse=gh
+glow ubuntu=- fedora=-
+man-db suse=man
+perf debian=linux-perf ubuntu=-
+pwndbg debian=- fedora=- suse=-
+python-tomlkit debian=python3-tomlkit fedora=python3-tomlkit suse=python3-tomlkit
+ruby-irb debian=ruby fedora=rubygem-irb suse=ruby
+ttf-cascadia-code-nerd debian=- fedora=- suse=-
+yazi debian=- fedora=-

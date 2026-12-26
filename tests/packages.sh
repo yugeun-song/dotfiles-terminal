@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# packages.sh on stubs for pacman and sudo, with no /usr/bin on PATH: only
-# the missing ones go to pacman -S --needed, never -y; nothing without a
-# terminal or under --check; nothing off Arch.
+# packages.sh on stubs for the package managers and sudo, with no /usr/bin on
+# PATH: only the missing ones are installed, under the distribution's own names;
+# nothing without a terminal, under --check, or on an image. Then distro.sh on
+# the os-release files of real distributions.
 set -uo pipefail
 
 REPO=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
@@ -19,8 +20,9 @@ ok() {
 
 S=$WORK/stub
 mkdir -p "$WORK/bin" "$WORK/sys" "$S" "$WORK/repo"
-cp "$REPO/packages.sh" "$WORK/repo/"
+cp "$REPO/packages.sh" "$REPO/distro.sh" "$WORK/repo/"
 printf 'zsh\nkitty # a note\n\neza\n' >"$WORK/repo/packages.txt"
+printf 'eza debian=eza-deb ubuntu=- fedora=- # a note\n' >"$WORK/repo/packages-names.txt"
 cat >"$WORK/bin/pacman" <<'STUB'
 #!/usr/bin/env bash
 case $1 in
@@ -33,13 +35,38 @@ case $1 in
     *) echo "pacman $*" >>"$STUB/log" ;;
 esac
 STUB
+# The other three share one stub: each name in "missing" is not installed, and
+# each in "absent" is in no repository.
+cat >"$WORK/bin/dpkg-query" <<'STUB'
+#!/usr/bin/env bash
+has() { grep -qxF -- "$2" "$STUB/$1" 2>/dev/null; }
+name=${*: -1}
+case ${0##*/} in
+    dpkg-query) has missing "$name" || printf installed ;;
+    rpm) ! has missing "$name" ;;
+    apt-cache) has absent "$name" || echo "Package: $name" ;;
+    *)
+        if [[ $* == *--provides* ]]; then
+            ! has absent "$name"
+        elif [[ $* == *repoquery* || $* == *search* ]]; then
+            for name in "$@"; do
+                has missing "$name" && ! has absent "$name" || continue
+                if [[ ${0##*/} == dnf ]]; then echo "$name"; else echo "  | $name | text | package"; fi
+            done
+        else
+            echo "${0##*/} $*" >>"$STUB/log"
+        fi
+        ;;
+esac
+STUB
+for t in rpm apt-cache apt-get dnf zypper; do cp "$WORK/bin/dpkg-query" "$WORK/bin/$t"; done
 cat >"$WORK/bin/sudo" <<'STUB'
 #!/usr/bin/env bash
 echo "sudo $*" >>"$STUB/log"
 exec "$@"
 STUB
 chmod +x "$WORK/bin"/*
-for t in bash env setsid timeout python3 dirname readlink sed sort grep cat tr; do ln -s -- "$(command -v "$t")" "$WORK/sys/$t"; done
+for t in bash env setsid timeout python3 dirname readlink sed sort grep cat tr awk; do ln -s -- "$(command -v "$t")" "$WORK/sys/$t"; done
 cat >"$WORK/pty.py" <<'PTY'
 import os, pty, select, sys
 pid, fd = pty.fork()
@@ -59,8 +86,12 @@ sys.exit(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]))
 PTY
 printf 'ID=arch\n' >"$WORK/arch"
 printf 'ID=debian\n' >"$WORK/debian"
-run() { env -i HOME="$WORK" PATH="$WORK/bin:$WORK/sys" STUB="$S" DOTFILES_OS_RELEASE="$WORK/$1" timeout 30 "${@:2}"; }
-for t in pacman sudo; do
+printf 'ID="rocky"\nID_LIKE="rhel centos fedora"\n' >"$WORK/fedora"
+printf 'ID="opensuse-tumbleweed"\nID_LIKE="opensuse suse"\n' >"$WORK/suse"
+printf 'ID=steamos\nID_LIKE=arch\n' >"$WORK/steamos"
+printf 'ID=nixos\n' >"$WORK/nixos"
+run() { env -i HOME="$WORK" PATH="$WORK/bin:$WORK/sys" STUB="$S" DOTFILES_OS_RELEASE="$WORK/$1" DOTFILES_OSTREE="${ostree:-/none}" timeout 30 "${@:2}"; }
+for t in pacman sudo dpkg-query rpm apt-cache apt-get dnf zypper; do
     [[ $(run arch bash -c "command -v $t") == "$WORK/bin/$t" ]] || {
         echo "FAIL  packages: $t is not its stub; no test was run"
         exit 1
@@ -93,9 +124,47 @@ ok "no terminal: exit 3, nothing installed" "$code:$(log)" "3:"
 out=$(run arch setsid -w bash "$WORK/repo/packages.sh" --check </dev/null 2>&1)
 code=$?
 ok "--check installs nothing" "$code:$(log)" "0:"
-out=$(run debian python3 -I "$WORK/pty.py" bash "$WORK/repo/packages.sh" 2>&1)
-code=$?
-ok "off Arch: nothing" "$code:$(log)" "0:"
+in_terminal() {
+    out=$(run "$1" python3 -I "$WORK/pty.py" bash "$WORK/repo/packages.sh" 2>&1)
+    code=$?
+}
+setup kitty eza-deb eza
+in_terminal debian
+ok "Debian: apt, and its own name" "$code:$(log)" "0:sudo apt-get install -- eza-deb kitty;apt-get install -- eza-deb kitty;"
+printf 'ID=linuxmint\nID_LIKE="ubuntu debian"\n' >"$WORK/mint"
+: >"$S/log"
+in_terminal mint
+ok "Mint: what Ubuntu lacks counts before Debian" "$code:$(log)" "0:sudo apt-get install -- kitty;apt-get install -- kitty;"
+in_terminal fedora
+ok "Rocky: dnf, without what it lacks" "$code:$(log | sed 's/.*;sudo/sudo/')" "0:sudo dnf install -- kitty;dnf install -- kitty;"
+setup kitty eza
+echo eza >"$S/absent"
+in_terminal suse
+ok "openSUSE: zypper, without what no repository has" "$code:$(log)" "0:sudo zypper install -- kitty;zypper install -- kitty;"
+setup kitty
+in_terminal steamos
+ok "SteamOS is an image: nothing" "$code:$(log)" "0:"
+ostree=$WORK/arch in_terminal fedora
+ok "Fedora Atomic is an image: nothing" "$code:$(log)" "0:"
+in_terminal nixos
+ok "an unknown distribution: nothing" "$code:$out:$(log)" "0::"
+mv "$WORK/bin/dnf" "$WORK/dnf"
+in_terminal fedora
+ok "without the package manager: nothing" "$code:$out:$(log)" "0::"
+
+family() {
+    printf '%b' "$2" >"$WORK/release"
+    ok "$1 is known" "$(bash -c '. "$0/distro.sh"; distro_family "$1"' "$REPO" "$WORK/release")" "$3"
+}
+family Ubuntu 'NAME="Ubuntu"\nID=ubuntu\nID_LIKE=debian\n' debian
+family "Linux Mint" 'ID=linuxmint\nID_LIKE="ubuntu debian"\n' debian
+family Fedora 'ID=fedora\n' fedora
+family RHEL 'ID="rhel"\nID_LIKE="fedora"\n' fedora
+family "openSUSE Leap" "ID='opensuse-leap'\nID_LIKE='suse opensuse'\n" suse
+family "a derivative no list names" 'ID=newname\nID_LIKE="something arch"' arch
+family Alpine 'ID=alpine\n' alpine
+family NixOS 'ID=nixos\n' ""
+family "a file that only mentions Arch" 'NAME="Arch"\nVARIANT_ID=arch\nID=other\n' ""
 
 if ((failed)); then exit 1; fi
 echo "PASS  packages: $passed checks"

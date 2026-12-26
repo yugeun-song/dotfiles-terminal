@@ -15,14 +15,19 @@ kitty/spaceduck.conf
     collection with kitty's generated tab colours appended. The theme file
     states its own license, MIT, reproduced at the end of this file.
 
+claude/themes/spaceduck.json
+    A Claude Code theme with colours of the spaceduck theme above. MIT License,
+    reproduced at the end of this file.
+
 kitty/search.py
     Modified from trygveaa/kitty-kitten-search
     (https://github.com/trygveaa/kitty-kitten-search).
     GNU General Public License v3.0, see LICENSES/GPL-3.0.txt.
 
 kitty/scroll_mark.py
-    Copied unchanged from trygveaa/kitty-kitten-search
-    (https://github.com/trygveaa/kitty-kitten-search).
+    Copied from trygveaa/kitty-kitten-search
+    (https://github.com/trygveaa/kitty-kitten-search), with only the comment that
+    names the source and the license added.
     GNU General Public License v3.0, see LICENSES/GPL-3.0.txt.
 
 ---

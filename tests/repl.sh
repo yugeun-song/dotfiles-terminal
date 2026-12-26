@@ -105,7 +105,11 @@ node_session() { session "$1" 's/^(> |\.\.\. )+//' 'console.log("@@@")' NODE_REP
 cnum_session() { session "$1" 's/^error: unexpected @$/@@@/' '@@@' timeout 120 racket "$WORK/cnum.rkt"; }
 luajit_session() { session "$1" 's/^(>> |> )+//' 'io.write("@@@\n")' LUA_INIT="$2" timeout 120 luajit -i; }
 
-if command -v irb >/dev/null 2>&1; then
+# The page holds the words of Ruby 3.4: before it, errors read differently and
+# irb breaks an array over several lines.
+if command -v irb >/dev/null 2>&1 && ! ruby -e 'exit RUBY_VERSION.to_f >= 3.4'; then
+    echo "SKIP  repl: irb: Ruby is older than 3.4"
+elif command -v irb >/dev/null 2>&1; then
     t 'hex(255)' '0xFF'
     t 'hex(hex(bin(0x1000) * 64) << 4) - 0x100' '0x3FFF00'
     t 'bin(hex(0x10) << 2)' '0b1000000'
