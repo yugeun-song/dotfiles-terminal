@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Checks this repository before it is installed or committed: static checks,
-# the formatters, tests/fzf.sh, which runs zshrc's fzf lookup on a fake root,
-# then tests/install.sh, which runs install.sh on a temporary HOME. Nothing
+# the formatters, a search for private data, then each suite in tests/. Nothing
 # here touches the installed configuration. A missing tool skips its check.
+# Two are left to be run by hand: tests/distributions.sh, and tests/kitty.sh with
+# the names of the AI tools.
 
 set -uo pipefail
 
@@ -21,14 +22,14 @@ if have shellcheck; then
     # too, is checked as bash here and parsed by zsh below. SC1090 and SC1091:
     # bashrc sources files that exist only at run time.
     out=$({
-        shellcheck -x install.sh distro.sh bootstrap.sh bin/el node/node.sh claude/statusline-colors.sh claude/statusline-command.sh agy/statusline-command.sh tests/run.sh tests/install.sh tests/fzf.sh tests/path.sh tests/history.sh tests/ssh.sh packages.sh tests/packages.sh tests/repl.sh tests/statusline.sh tests/settings.sh
+        shellcheck -x install.sh distro.sh report.sh bootstrap.sh bin/el node/node.sh claude/statusline-colors.sh claude/statusline-command.sh agy/statusline-command.sh tests/run.sh tests/install.sh tests/fzf.sh tests/path.sh tests/history.sh tests/ssh.sh packages.sh tests/packages.sh tests/repl.sh tests/statusline.sh tests/settings.sh tests/bootstrap.sh tests/private.sh tests/kitty.sh tests/distributions.sh tests/configs.sh
         shellcheck -s sh shell/man.sh shell/history.sh shell/ssh.sh shell/palette.sh luajit/luajit.sh
         shellcheck -s bash shell/debug.sh
         shellcheck shell/path.sh
         shellcheck -s bash -e SC1090,SC1091 bash/bashrc
     } 2>&1)
     if [[ -z $out ]]; then
-        echo "PASS  shellcheck: 27 scripts"
+        echo "PASS  shellcheck: 33 scripts"
     else
         fail "shellcheck:"
         echo "$out" | head -40
@@ -49,8 +50,8 @@ fi
 
 if out=$(python3 -c 'import ast, sys
 for f in sys.argv[1:]:
-    ast.parse(open(f, encoding="utf-8").read(), f)' gdb/presets.py kitty/search.py kitty/scroll_mark.py kitty/palette_watcher.py codex/statusline.py settings.py 2>&1); then
-    echo "PASS  python syntax: 6 files"
+    ast.parse(open(f, encoding="utf-8").read(), f)' gdb/presets.py kitty/search.py kitty/scroll_mark.py kitty/palette_watcher.py codex/statusline.py settings.py tests/contrast.py tests/themes.py 2>&1); then
+    echo "PASS  python syntax: 8 files"
 else
     fail "python syntax:"
     echo "$out"
@@ -133,20 +134,25 @@ formatted shell shfmt -d ./*.sh tests/*.sh shell/*.sh claude/*.sh agy/*.sh bin/e
 formatted lua stylua --check luajit/repl.lua
 formatted "javascript and jsonc" oxfmt --check node/repl.js fastfetch/config.jsonc
 formatted ruby rubocop irb/irbrc
-formatted python ruff format --no-cache --check gdb/presets.py kitty/palette_watcher.py codex/statusline.py settings.py
+formatted python ruff format --no-cache --check gdb/presets.py kitty/palette_watcher.py codex/statusline.py settings.py tests/contrast.py tests/themes.py
 formatted toml taplo fmt --check yazi/theme.toml
 formatted elixir mix format --check-formatted iex/iex.exs
 formatted markdown rumdl check README.md docs
 
-tests/path.sh || failed=1
-tests/history.sh || failed=1
-tests/repl.sh || failed=1
-tests/ssh.sh || failed=1
-tests/fzf.sh || failed=1
-tests/statusline.sh || failed=1
-tests/settings.sh || failed=1
-tests/packages.sh || failed=1
-tests/install.sh || failed=1
+# The suites share nothing, so they run at the same time and report in this order.
+suites=(private.sh path.sh history.sh repl.sh ssh.sh fzf.sh statusline.sh themes.py kitty.sh settings.sh
+    configs.sh packages.sh bootstrap.sh install.sh)
+LOGS=$(mktemp -d "${TMPDIR:-/tmp}/dotfiles-terminal-run.XXXXXX")
+trap 'rm -rf -- "$LOGS"' EXIT
+pids=()
+for suite in "${suites[@]}"; do
+    "tests/$suite" >"$LOGS/$suite" 2>&1 &
+    pids+=("$!")
+done
+for i in "${!suites[@]}"; do
+    wait "${pids[i]}" || fail "${suites[i]} ended with status $?"
+    cat "$LOGS/${suites[i]}"
+done
 
 if ((failed)); then
     echo "some checks failed"

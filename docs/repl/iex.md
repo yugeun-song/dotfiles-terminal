@@ -380,22 +380,22 @@ then a stack trace.
 | `hex(1, :u8, :u16)` | `** (ArgumentError) hex takes one type, got u8 and u16` |
 | `hex(1, :bin, :oct)` | `** (ArgumentError) hex takes one base, got bin and oct` |
 | `hex(1, :int, :long)` | `** (ArgumentError) hex takes one type, got s32 and s64` |
-| `hex(1, :u8, :bin, :s8)` | `error: undefined function hex/4 (there is no such import)` |
+| `hex(1, :u8, :bin, :s8)` | `undefined function hex/4 (there is no such import)` |
 
 ### The type functions, cast and sizeof
 
 | Input | Error |
 |---|---|
-| `u8(1, 2)` | `error: undefined function u8/2 (there is no such import)` |
+| `u8(1, 2)` | `undefined function u8/2 (there is no such import)` |
 | `cast(:hex, 1)` | `** (ArgumentError) cast expects a type among u8, s8, u16, s16, u32, s32, u64, s64, f32, f64, big or a C type name, got :hex` |
 | `cast(:foo, 1)` | `** (ArgumentError) cast expects a type among u8, s8, u16, s16, u32, s32, u64, s64, f32, f64, big or a C type name, got :foo` |
-| `cast(:int)` | `error: undefined function cast/1 (there is no such import)` |
+| `cast(:int)` | `undefined function cast/1 (there is no such import)` |
 | `cast(:int, "AB")` | `** (ArgumentError) cast expects a single character, got "AB" (2 code points)` |
 | `sizeof(:big)` | `** (ArgumentError) sizeof expects a type with a size, got big` |
 | `sizeof(nil)` | `** (ArgumentError) sizeof expects a type among u8, s8, u16, s16, u32, s32, u64, s64, f32, f64, big or a C type name, got nil` |
 | `sizeof(:foo)` | `** (ArgumentError) sizeof expects a type among u8, s8, u16, s16, u32, s32, u64, s64, f32, f64, big or a C type name, got :foo` |
 | `sizeof(:hex)` | `** (ArgumentError) sizeof expects a type among u8, s8, u16, s16, u32, s32, u64, s64, f32, f64, big or a C type name, got :hex` |
-| `hex(1, :u8, :hex, :u16)` | `error: undefined function hex/4 (there is no such import)` |
+| `hex(1, :u8, :hex, :u16)` | `undefined function hex/4 (there is no such import)` |
 
 ## Sizes
 

@@ -129,36 +129,8 @@ for _ in range(60):
     row(*(ends if dark else ends[::-1]), *(f"{random.randrange(1 << 24):06x}" for _ in range(16)))
 EOF
 }
-# Prints what is wrong with the line on standard input: text under a contrast of
-# 2.75 (the script estimates, and aims at 2.9), and roles that look the same.
-broken() {
-    python3 -I -c '
-import re, sys
-back, front, *slots = sys.argv[1].split()
-def light(color):
-    parts = [int(color[i : i + 2], 16) / 255 for i in (0, 2, 4)]
-    parts = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in parts]
-    return 0.2126 * parts[0] + 0.7152 * parts[1] + 0.0722 * parts[2]
-def contrast(a, b):
-    low, high = sorted((light(a), light(b)))
-    return (high + 0.05) / (low + 0.05)
-looks = {}
-for codes, text in re.findall(r"\x1b\[([\d;]*)m([^\x1b]*)", sys.stdin.read()):
-    ink, fill, codes = front, back, [int(code or 0) for code in codes.split(";")]
-    for code in codes:
-        if 30 <= code <= 37: ink = slots[code - 30]
-        elif 90 <= code <= 97: ink = slots[code - 82]
-        elif 40 <= code <= 47: fill = slots[code - 40]
-        elif 100 <= code <= 107: fill = slots[code - 92]
-    if 7 in codes: ink, fill = fill, ink
-    text = text.strip(" \n\ue0b0\ue0b1\ue0b2")
-    if text and contrast(ink, fill) < 2.75: print("unreadable:", text)
-    if text: looks[text.split()[0]] = codes
-if looks["84%"] in (looks["23%"], looks["35%"]): print("the alert does not stand out")
-' "$1"
-}
 while read -r palette; do
-    is "readable on $palette" "$(raw 240 "$named" | broken "$palette")" ""
+    is "readable on $palette" "$(raw 240 "$named" | python3 "$REPO/tests/contrast.py" "$palette" 84% 23% 35%)" ""
 done < <(palettes)
 palette=
 is "only the 16 colours" "$(raw 200 "$input" | grep -cE '[34]8;[25];')" 0

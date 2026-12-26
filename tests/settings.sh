@@ -22,7 +22,12 @@ is() {
 # Prints what must not be in the files named: their keys and values, one by one.
 forbidden() {
     python3 -I - "$@" <<'PY'
-import json, re, sys, tomllib
+import json, re, sys
+
+try:
+    import tomllib
+except ImportError:  # Python before 3.11; settings.py needs tomlkit anyway
+    import tomlkit as tomllib
 
 # What ai-global-config sets, and what belongs to one machine.
 KEYS = re.compile(
@@ -90,7 +95,7 @@ if python3 -c 'import tomlkit' 2>/dev/null; then
     printf '# mine\nmodel = "m" # kept\n\n[mcp_servers.s]\nurl = "u"\n\n[projects."/x"]\ntrust_level = "trusted"\n' >"$WORK/theirs.toml"
     is "a server that exists stays whole" "$(merge "$WORK"/{ours,theirs}.toml | tr '\n' ' ')" "~ model ~ mcp_servers.s + mcp_servers.new "
     is "comments stay" "$(grep -c -e '^# mine$' -e '# kept$' "$WORK/theirs.toml")" 2
-    is "the rest stays" "$(python3 -c 'import sys, tomllib; d = tomllib.load(open(sys.argv[1], "rb")); print(d["model"], d["mcp_servers"], d["projects"])' "$WORK/theirs.toml")" \
+    is "the rest stays" "$(python3 -c 'import sys, tomlkit; d = tomlkit.load(open(sys.argv[1], "rb")).unwrap(); print(d["model"], d["mcp_servers"], d["projects"])' "$WORK/theirs.toml")" \
         "m {'s': {'url': 'u'}, 'new': {'command': 'n'}} {'/x': {'trust_level': 'trusted'}}"
 else
     echo "SKIP  settings, TOML: tomlkit is not installed"

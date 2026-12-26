@@ -31,18 +31,32 @@ is() {
     fi
 }
 
-clean() { (cd "$WORK/cwd" && env -i PATH="$PATH" HOME="$HOME_DIR" XDG_RUNTIME_DIR="$WORK/run" TERM=dumb LANG=C.UTF-8 "$@" 2>&1); }
+# Standard error goes with the output, or into $ERRORS for a REPL that writes the
+# two without an order between them.
+ERRORS=
+clean() { (if [[ -n $ERRORS ]]; then exec 2>"$ERRORS"; else exec 2>&1; fi && cd "$WORK/cwd" && env -i PATH="$PATH" HOME="$HOME_DIR" XDG_RUNTIME_DIR="$WORK/run" TERM=dumb LANG=C.UTF-8 "$@"); }
+
+# One line for each thing asked: what came between two marks.
+answers() {
+    awk '
+        $0 == "@@@" { if (seen++) print rec; rec = ""; skip = 1; next }
+        $0 == "" || (skip && $0 == "undefined") { skip = 0; next }
+        { skip = 0; rec = (rec == "" ? $0 : rec " | " $0) }'
+}
 
 session() {
     local name=$1 strip=$2 mark=$3 input i ok
-    local -a got=()
+    local -a got=() said=()
     shift 3
     input=$mark$'\n'
     for i in "${!ASK[@]}"; do input+=${ASK[i]}$'\n'$mark$'\n'; done
-    mapfile -t got < <(printf '%s' "$input" | clean "$@" | sed -E "$strip" | awk '
-        $0 == "@@@" { if (seen++) print rec; rec = ""; skip = 1; next }
-        $0 == "" || (skip && $0 == "undefined") { skip = 0; next }
-        { skip = 0; rec = (rec == "" ? $0 : rec " | " $0) }')
+    mapfile -t got < <(printf '%s' "$input" | clean "$@" | sed -E "$strip" | answers)
+    if [[ -n $ERRORS ]]; then
+        mapfile -t said < <(answers <"$ERRORS")
+        for i in "${!said[@]}"; do
+            [[ -z ${said[i]} ]] || got[i]=${said[i]}${got[i]:+ | ${got[i]}}
+        done
+    fi
     for i in "${!ASK[@]}"; do
         ok=0
         if [[ ${WANT[i]} == "~"* ]]; then
@@ -100,7 +114,7 @@ NAMES='bin, oct, dec, hex, u8, s8, u16, s16, u32, s32, u64, s64, f32, f64'
 EACH='0x5 | 0b110 | 6'
 
 irb_session() { session "$1" 's/^$//' 'puts "@@@";' timeout 120 irb --noverbose; }
-iex_session() { session "$1" 's/^((iex|\.\.\.)\([0-9]+\)> )+//' 'IO.puts("@@@"); IEx.dont_display_result()' timeout 120 iex --dot-iex "$2"; }
+iex_session() { ERRORS=$WORK/errors session "$1" 's/^((iex|\.\.\.)\([0-9]+\)> )+//' 'IO.puts("@@@"); IO.puts(:stderr, "@@@"); IEx.dont_display_result()' timeout 120 iex --dot-iex "$2"; }
 node_session() { session "$1" 's/^(> |\.\.\. )+//' 'console.log("@@@")' NODE_REPL_HISTORY= NODE_OPTIONS="$2" timeout 120 node -i; }
 cnum_session() { session "$1" 's/^error: unexpected @$/@@@/' '@@@' timeout 120 racket "$WORK/cnum.rkt"; }
 luajit_session() { session "$1" 's/^(>> |> )+//' 'io.write("@@@\n")' LUA_INIT="$2" timeout 120 luajit -i; }
