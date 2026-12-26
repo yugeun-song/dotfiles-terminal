@@ -2,8 +2,8 @@
 # Claude Code status line, laid out as Neovim's lualine: the model and the
 # reasoning effort at the two ends, the place at the left, the usage at the
 # right. Only the two ends and the git state, coloured as in the p10k prompt,
-# have a background; elsewhere the folder and the percentages carry the colour. It uses only the terminal's 16 colours,
-# so the terminal repaints the line when its theme changes.
+# have a background; elsewhere each part has text of its own colour.
+# statusline-colors.sh chooses those colours from the terminal's.
 
 # The width of a name is counted in characters, not bytes.
 export LC_ALL=C.UTF-8
@@ -17,29 +17,31 @@ short_session_width=20
 # is still going when the next one starts.
 git_timeout=1
 
-# Colours: 30 more is the SGR code for text, 40 more for a background. The git
-# ones are the prompt's.
+# Colours are roles, numbered as the terminal's colours that play them by default
+# (docs/status-line-colors.md). Give two parts that may touch different roles.
 model_color=4
 clean_color=2
 changed_color=3
 conflict_color=1
 place_color=5
 pr_color=3
+session_color=6
 context_color=4
 five_hour_color=2
 week_color=3
 effort_color=5
 alert_color=1
-# SGR codes for text. Claude Code draws the default one in its theme's grey.
-black=30
-white=97
-quiet=39
-divider_color=90
+quiet_color=8
+
+here=${BASH_SOURCE[0]%"${BASH_SOURCE[0]##*/}"}
+# shellcheck source=claude/statusline-colors.sh
+. "${here:-./}statusline-colors.sh" || exit 1
 
 divider=╱
 
 # Nerd Font glyphs, as UTF-8 bytes so that any locale prints them.
 end_left=$'\xee\x82\xb0'          # U+E0B0
+end_same=$'\xee\x82\xb1'          # U+E0B1
 end_right=$'\xee\x82\xb2'         # U+E0B2
 model_icon=$'\xf3\xb0\x9a\xa9'    # U+F06A9
 home_icon=$'\xf3\xb0\x8b\x9c'     # U+F02DC
@@ -68,16 +70,19 @@ fields=$(jq -r '
       (.fast_mode // false),
       (.context_window.total_input_tokens | whole),
       (.context_window.context_window_size | whole),
+      (.context_window.used_percentage | whole),
       (.rate_limits.five_hour.used_percentage | whole),
       (.rate_limits.five_hour.resets_at | whole),
       (.rate_limits.seven_day.used_percentage | whole),
       (.rate_limits.seven_day.resets_at | whole),
       .pr.number // "",
       .pr.review_state // "",
-      .session_name // ""
-    ] | map(tostring | gsub("[[:cntrl:]]"; "")) | join("\u001f")') || exit 1
-IFS=$'\x1f' read -r cwd model effort fast tokens capacity \
-    five_hour five_hour_reset seven_day seven_day_reset pr pr_state session <<<"$fields"
+      .session_name // "",
+      # The second line of the other tools: pairs of a colour and a text.
+      ([.notes[]? | map(tostring | gsub("[[:cntrl:]]"; "")) | join("\u001d")] | join("\u001e"))
+    ] | map(tostring | gsub("[\u0000-\u001c\u001f\u007f-\u009f]"; "")) | join("\u001f")') || exit 1
+IFS=$'\x1f' read -r cwd model effort fast tokens capacity context \
+    five_hour five_hour_reset seven_day seven_day_reset pr pr_state session notes <<<"$fields"
 
 # Characters two columns wide: CJK, full-width forms and emoji.
 wide_ranges=$'\u1100-\u115f\u2e80-\ua4cf\ua960-\ua97f\uac00-\ud7a3\uf900-\ufaff'
@@ -106,36 +111,70 @@ cut_to() {
 text=
 width=0
 background=
-ink=
 put() {
     text+=$'\e[0;'"$1m$2"
     count_columns "$2"
     ((width += columns))
 }
-write_filled() { put "1;$((background + 40));$ink" "$1"; }
-write_accent() { put "1;$(($1 + 30))" "$2"; }
-write_quiet() { put "$quiet" "$1"; }
+# $1 in the text and fill colours of role $2.
+write_on() {
+    local ground
+    code_of "${filled[$2]}"
+    ground=$code
+    if ((ink[$2] == 17)); then
+        put "1;7;$ground" "$1"
+    else
+        code_of "${ink[$2]}"
+        put "1;$((ground + 10));$code" "$1"
+    fi
+}
+write_filled() { write_on "$1" "$background"; }
+# Bold, or on a fill where the role's colour only shows up as one.
+write_accent() {
+    if ((color[$1] != filled[$1])) || [[ $1 == "$alert_color" && -n $alert_filled ]]; then
+        write_on "$2" "$1"
+    else
+        code_of "${color[$1]}"
+        put "1;$code" "$2"
+    fi
+}
+write_plain() {
+    code_of "${color[$1]}"
+    put "$code" "$2"
+}
 
-# Starts a part filled with colour $1. Text is black on the light colours and
-# white on the dark ones.
+# The arrow at the end of a fill.
+write_edge() {
+    code_of "${filled[$1]}"
+    put "$code" "$2"
+}
+
+# Starts a part filled with the colour of role $1. An arrow in the colour of a
+# filled part before it ends that one.
 fill() {
-    local last=$background
+    local last=$background before
     background=$1
-    case $background in
-        2 | 3 | 5) ink=$black ;;
-        *) ink=$white ;;
-    esac
-    [[ -n $last ]] && put "$((background + 40));$((last + 30))" "$end_left"
+    [[ -n $last ]] || return
+    code_of "${filled[last]}"
+    before=$code
+    code_of "${filled[background]}"
+    if ((filled[last] == filled[background])); then
+        write_filled "$end_same"
+    elif ((filled[background] == 16)); then
+        put "7;39;$((before + 10))" "$end_left"
+    else
+        put "$((code + 10));$before" "$end_left"
+    fi
 }
 
 # Starts a part without a background: an arrow ends a filled part before it,
 # and a divider stands between two plain parts.
 next_left() {
     if [[ -n $background ]]; then
-        put "$((background + 30))" "$end_left"
+        write_edge "$background" "$end_left"
         background=
     elif ((width)); then
-        put "$divider_color" " $divider"
+        write_plain "$quiet_color" " $divider"
     fi
 }
 
@@ -240,8 +279,7 @@ build_place() {
     name=${name:-$dir}
     [[ $1 == full ]] && parents=${dir%"$name"}
     next_left
-    write_accent "$place_color" " $icon"
-    write_quiet " $parents"
+    write_plain "$place_color" " $icon $parents"
     write_accent "$place_color" "$name"
 
     if [[ -n $pr ]]; then
@@ -253,24 +291,24 @@ build_place() {
         esac
         next_left
         write_accent "$state_color" " $pr_icon"
-        write_quiet " #$pr"
+        write_plain "$pr_color" " #$pr"
         [[ -n $state_icon ]] && write_accent "$state_color" " $state_icon"
     fi
     if [[ -n $session ]]; then
         cut_to "$session" "$name_width"
         next_left
-        write_quiet " $cut"
+        write_plain "$session_color" " $cut"
     fi
 }
 
 # $1 colour, $2 name, $3 percent, $4 detail, left out when empty.
 put_usage() {
-    local color=$1
-    (($3 >= alert_percent)) && color=$alert_color
-    ((width)) && put "$divider_color" " $divider"
-    write_quiet " $2 "
-    write_accent "$color" "$3%"
-    [[ -n $4 ]] && write_quiet " used, $4"
+    local role=$1
+    (($3 >= alert_percent)) && role=$alert_color
+    ((width)) && write_plain "$quiet_color" " $divider"
+    write_plain "$1" " $2 "
+    write_accent "$role" "$3%"
+    [[ -n $4 ]] && write_plain "$1" " used, $4"
 }
 
 # $1 is full or short: short leaves out the details after each percentage.
@@ -279,7 +317,7 @@ build_usage() {
     text='' width=0 background=''
     if ((capacity)); then
         [[ $1 == full ]] && detail="$(short_count "$tokens") of $(short_count "$capacity") tokens"
-        put_usage "$context_color" context $((tokens * 100 / capacity)) "$detail"
+        put_usage "$context_color" context "${context:-$((tokens * 100 / capacity))}" "$detail"
     fi
     if [[ -n $five_hour ]]; then
         detail=''
@@ -292,11 +330,22 @@ build_usage() {
         put_usage "$week_color" 'weekly limit' "$seven_day" "$detail"
     fi
     if [[ -n $effort ]]; then
-        put "$((effort_color + 30))" " $end_right"
+        write_edge "$effort_color" " $end_right"
         fill "$effort_color"
         write_filled " effort $effort "
         [[ $fast == true ]] && write_filled 'fast '
     fi
+}
+
+build_notes() {
+    local entry role
+    local -a entries
+    text='' width=0 background=''
+    IFS=$'\x1e' read -r -a entries <<<"$notes"
+    for entry in "${entries[@]}"; do
+        role=${entry%%$'\x1d'*}
+        [[ $role == [1-68] ]] && write_plain "$role" "${entry#*$'\x1d'}"
+    done
 }
 
 read_git
@@ -312,5 +361,9 @@ if ((place_width + width <= max_width)); then
 else
     printf '%s\e[0m\n' "$place"
     ((width)) && printf '\e[0m%*s%s\e[0m\n' $((max_width > width ? max_width - width : 0)) '' "$text"
+fi
+if [[ -n $notes ]]; then
+    build_notes
+    printf '%s\e[0m\n' "$text"
 fi
 exit 0
