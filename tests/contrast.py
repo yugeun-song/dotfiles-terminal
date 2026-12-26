@@ -5,7 +5,7 @@
 
 PALETTE is the background, the foreground and colours 0 to 15 as RRGGBB, as in
 $XDG_RUNTIME_DIR/terminal-palette. The text ALERT must not look like any OTHER.
-Prints nothing when all is well. tests/themes.py uses the functions.
+Prints nothing when all is well. tests/kitty_themes.py uses the functions.
 """
 
 import re

@@ -50,7 +50,7 @@ fi
 
 if out=$(python3 -c 'import ast, sys
 for f in sys.argv[1:]:
-    ast.parse(open(f, encoding="utf-8").read(), f)' gdb/presets.py kitty/search.py kitty/scroll_mark.py kitty/palette_watcher.py codex/statusline.py settings.py tests/contrast.py tests/themes.py 2>&1); then
+    ast.parse(open(f, encoding="utf-8").read(), f)' gdb/presets.py kitty/search.py kitty/scroll_mark.py kitty/palette_watcher.py codex/statusline.py settings.py tests/contrast.py tests/kitty_themes.py 2>&1); then
     echo "PASS  python syntax: 8 files"
 else
     fail "python syntax:"
@@ -134,13 +134,13 @@ formatted shell shfmt -d ./*.sh tests/*.sh shell/*.sh claude/*.sh agy/*.sh bin/e
 formatted lua stylua --check luajit/repl.lua
 formatted "javascript and jsonc" oxfmt --check node/repl.js fastfetch/config.jsonc
 formatted ruby rubocop irb/irbrc
-formatted python ruff format --no-cache --check gdb/presets.py kitty/palette_watcher.py codex/statusline.py settings.py tests/contrast.py tests/themes.py
+formatted python ruff format --no-cache --check gdb/presets.py kitty/palette_watcher.py codex/statusline.py settings.py tests/contrast.py tests/kitty_themes.py
 formatted toml taplo fmt --check yazi/theme.toml
 formatted elixir mix format --check-formatted iex/iex.exs
 formatted markdown rumdl check README.md docs
 
 # The suites share nothing, so they run at the same time and report in this order.
-suites=(private.sh path.sh history.sh repl.sh ssh.sh fzf.sh statusline.sh themes.py kitty.sh settings.sh
+suites=(private.sh path.sh history.sh repl.sh ssh.sh fzf.sh statusline.sh kitty_themes.py kitty.sh settings.sh
     configs.sh packages.sh bootstrap.sh install.sh)
 LOGS=$(mktemp -d "${TMPDIR:-/tmp}/dotfiles-terminal-run.XXXXXX")
 trap 'rm -rf -- "$LOGS"' EXIT

@@ -380,7 +380,7 @@ it starts in, after this one.
 tests/run.sh                       # everything below that needs no network or login
 tests/kitty.sh claude agy codex    # the real tools' status lines, under six themes
 tests/distributions.sh [IMAGE...]  # a first install on other distributions
-tests/themes.py --show gruvbox     # the status line in each theme of that name
+tests/kitty_themes.py --show gruvbox  # the status line in each theme of that name
 ```
 
 Each file is kept as its formatter writes it, under `.editorconfig`, so
@@ -396,7 +396,7 @@ skipped; the zsh files have none and are only parsed.
 | `path.sh`, `history.sh`, `ssh.sh`, `fzf.sh` | the shell files |
 | `repl.sh` | every example in `docs/repl/` |
 | `statusline.sh` | the three status lines, on sample input and hostile palettes |
-| `themes.py` | the status line in every theme of kitty's collection |
+| `kitty_themes.py` | the status line in every theme of kitty's collection |
 | `kitty.sh` | a hidden kitty whose theme changes: the colours follow |
 | `settings.sh` | the AI tool settings: nothing private, and only added |
 | `configs.sh` | the installed programs read their configuration here without a complaint, however old they are |

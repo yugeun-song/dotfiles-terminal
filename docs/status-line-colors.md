@@ -73,6 +73,6 @@ Codex belongs to no window. It uses the colours of the window used last.
   colours further apart but sends more roles to the text colour.
 - `tests/statusline.sh` checks readability on random palettes and on some made to
   break the rules, such as beige on beige or no hue at all.
-- `tests/themes.py` does so on every theme of kitty's collection, and
-  `tests/themes.py --show NAME` prints the line in the themes of that name.
+- `tests/kitty_themes.py` does so on every theme of kitty's collection, and
+  `tests/kitty_themes.py --show NAME` prints the line in the themes of that name.
 - `tests/kitty.sh claude agy codex` changes the theme under the real tools.

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Runs the status line under every theme of kitty's collection.
 
-    tests/themes.py                 check all of them
-    tests/themes.py --show [NAME]   print the line in each theme whose name has NAME
+    tests/kitty_themes.py                 check all of them
+    tests/kitty_themes.py --show [NAME]   print the line in each theme whose name has NAME
 
 The themes come from the archive that `kitten themes` keeps in kitty's cache, so
 nothing is fetched. Each line must be readable, its alert must stand out, and red,
