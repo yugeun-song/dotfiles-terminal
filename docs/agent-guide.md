@@ -8,10 +8,17 @@ number-base helpers for the node, IEx, irb and LuaJIT REPLs.
   file (mirrored, seeded, managed block or included), and the checks.
   `docs/repl/` holds one page per REPL and one for `cnum`, with each helper
   call and what it prints.
-- Check a change with `tests/run.sh`. It runs shellcheck, the syntax checks,
-  the formatters, the REPL pages, the fzf lookup, and `install.sh` on a
-  temporary home. It never touches the installed configuration, and a
-  missing tool skips its check.
+- Check a change with `tests/run.sh`. It never touches the installed
+  configuration, and a missing tool skips its check. `README.md` lists the
+  suites.
+- After a change to `install.sh`, `packages.sh`, `bootstrap.sh` or `distro.sh`,
+  run `tests/distributions.sh`. After one to a status line or the watcher, run
+  `tests/kitty.sh claude agy codex`.
+- The three scripts report through `report.sh`. A step that failed MUST say
+  `FAILED` and make the run exit 1, never end as a note under a success.
+- This repository is for Linux only, WSL included. A feature that a distribution
+  or an old version of its tool cannot have MUST say so or stay out there, and
+  goes in the table under Premise in `README.md`.
 - `tests/run.sh` names most files it checks one by one. Add a new file to
   each check there that should cover it.
 - Keep each file as its formatter writes it, under the settings in

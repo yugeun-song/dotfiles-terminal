@@ -8,16 +8,33 @@ is installed by both.
 
 ## Premise
 
-A recognised distribution with GNU coreutils, zsh with Oh My Zsh,
-powerlevel10k and its two plugins, kitty, nvim and git. `distro.sh` tells the
+Linux only: a recognised distribution with GNU coreutils, zsh with Oh My Zsh,
+powerlevel10k and its two plugins, kitty, nvim and git. In WSL everything but
+kitty, whose place Windows Terminal takes. `distro.sh` tells the
 distribution from `os-release` (`ID`, then `ID_LIKE` for a derivative).
 
 | Family | Packages | Tested |
 | --- | --- | --- |
 | Arch | installed | daily use |
-| Debian/Ubuntu, Fedora/RHEL, openSUSE | installed | first install and every suite, in containers |
-| Alpine | named, with the command | every suite, in a container |
+| Debian/Ubuntu, Fedora/RHEL, openSUSE | installed | `tests/distributions.sh`, in containers |
+| Alpine | named, with the command | the same |
+| any of these in WSL | installed, less what Windows provides | the same on Ubuntu, with a stand-in for WSL's kernel and PATH; not on Windows itself |
 | Void, Gentoo | named, with the command | no |
+
+What differs from one to the next:
+
+| Feature | Where | What happens |
+| --- | --- | --- |
+| kitty, its theme watcher, search and ssh | WSL | not installed; the status lines read the terminal's colours as each tool starts |
+| Nerd Font | all but Arch | no package; install it by hand, in WSL into Windows |
+| yanks to the clipboard | WSL, ssh | the terminal sets it (OSC 52) |
+| Windows' programs on PATH | WSL | come after Linux' and yours |
+| `lastcore` | where systemd-coredump is not installed (Debian, Ubuntu, WSL) or not there (Alpine) | says what is missing |
+| `perfstat` | Ubuntu, WSL | says which package has perf for the kernel |
+| the dynamic linker's log of `debugmax` | Alpine | none: it is glibc's |
+| kitty's cursor trail | kitty before 0.37 (Debian, Ubuntu, RHEL) | none |
+| fastfetch's configuration | all but Arch | not installed: it paints Arch's logo |
+| CapsLock in the prompt | WSL, containers | no segment: there is no LED to read |
 
 `install.sh` checks the premise first and writes nothing when it is not met, an
 unrecognised distribution included. Within it, the files adapt: fzf's two
@@ -46,7 +63,8 @@ install.sh    places the files (below)
 bootstrap.sh  clones what is not a file here, sets the login shell
 packages.txt  what install.sh installs first (packages.sh); packages-names.txt: its names elsewhere
 distro.sh     tells the distribution, for both
-tests/        run.sh: static checks, formatters, the REPL helpers, the fzf lookup, the installer suite
+report.sh     how the three scripts report
+tests/        run.sh runs them all but the two that need a login or a network (Checks)
 ```
 
 ## Install
@@ -54,20 +72,37 @@ tests/        run.sh: static checks, formatters, the REPL helpers, the fzf looku
 ```sh
 ./install.sh            # new machine: installs the packages, then asks for bootstrap.sh
 ./bootstrap.sh          # once: Oh My Zsh and the rest, the nvim config, zsh as login shell
-./install.sh            # places the files; again every time one here changes
+./install.sh            # places the files; from then on it also updates them
+./install.sh --offline  # the same with this checkout as it is
 ./install.sh --check    # what is behind or conflicting; writes nothing
 ./install.sh --force    # overwrite conflicts without asking
 ```
 
-`install.sh` first installs what `packages.txt` names and the system lacks
+One script installs and updates. Run again, it first fast-forwards this checkout to
+its upstream and goes on as the newer version. With changes or commits of your own
+here, or without a network, it says so and installs what is here. `bootstrap.sh`, run
+again, updates Oh My Zsh, its theme and plugins, and the nvim configuration.
+
+`install.sh` then installs what `packages.txt` names and the system lacks
 (`packages.sh`, from the official
 repositories, with pacman, apt, dnf or zypper, in a terminal), since that is what
 meets the premise. It never reinstalls or upgrades anything, names what no enabled
 repository has, and installs nothing on an image-based system (Fedora Atomic,
 openSUSE MicroOS, SteamOS). dotfiles-desktop's `install.sh` runs this one as well.
 
-Each step prints a tree of what it wrote (✓) or found in conflict (✗), in
-colour on a terminal unless `NO_COLOR` is set. `bootstrap.sh` sets the login
+Each step ends in one line with its status, as in systemd's boot log, and what it
+did below it: `+` written, `-` removed, `!` worth a look, `✗` failed.
+
+| Status | Meaning |
+| --- | --- |
+| `OK` | done, or already so |
+| `TODO` | left to you, with the command where there is one |
+| `WARN` | done, but look at it |
+| `SKIP` | not done, and nothing needs it |
+| `FAILED` | not done; the run goes on where it can, and exits 1 |
+
+The last line sums up, and says that everything is in place only when it is.
+Colour is for a terminal, unless `NO_COLOR` is set. `bootstrap.sh` sets the login
 shell with `chsh`, or `usermod` where `chsh` is missing (Fedora and RHEL ship
 it in `util-linux-user`).
 
@@ -136,7 +171,7 @@ RHEL's default `secure_path` lacks `/usr/local/bin`; there, add it or call
   file owned by the user running it. An eza that fails to start is passed
   over for `/usr/local/bin/eza` or `/usr/bin/eza`, then `ls -lAh`.
 - Vi-mode yanks in zsh also reach the first clipboard that works: wl-copy,
-  xclip, xsel, pbcopy, tmux, or OSC 52 on a terminal known to accept it.
+  xclip, xsel, tmux, or OSC 52 on a terminal known to accept it.
 - `caps-lock.zsh` adds a CAPS LOCK segment to the right prompt, polling
   `/sys/class/leds/*::capslock/brightness` every 200 ms
   (`CAPSLOCK_LED_PATHS`, `CAPSLOCK_POLL_CS`); without LED nodes or p10k it
@@ -342,13 +377,36 @@ it starts in, after this one.
 ## Checks
 
 ```sh
-tests/run.sh    # shellcheck, the syntax checks, the formatters, the REPL helpers, the fzf lookup, then install.sh on a temporary HOME
+tests/run.sh                       # everything below that needs no network or login
+tests/kitty.sh claude agy codex    # the real tools' status lines, under six themes
+tests/distributions.sh [IMAGE...]  # a first install on other distributions
+tests/themes.py --show gruvbox     # the status line in each theme of that name
 ```
 
 Each file is kept as its formatter writes it, under `.editorconfig`, so
 formatting from the editor changes nothing: shfmt, stylua, oxfmt, rubocop,
 ruff, taplo, `mix format` and rumdl. A formatter that is not installed is
 skipped; the zsh files have none and are only parsed.
+
+`tests/run.sh` runs shellcheck, the syntax checks, the formatters and these suites:
+
+| Suite | Checks |
+| --- | --- |
+| `private.sh` | no key, and nothing of this user or machine, in the files or in unpushed commits |
+| `path.sh`, `history.sh`, `ssh.sh`, `fzf.sh` | the shell files |
+| `repl.sh` | every example in `docs/repl/` |
+| `statusline.sh` | the three status lines, on sample input and hostile palettes |
+| `themes.py` | the status line in every theme of kitty's collection |
+| `kitty.sh` | a hidden kitty whose theme changes: the colours follow |
+| `settings.sh` | the AI tool settings: nothing private, and only added |
+| `configs.sh` | the installed programs read their configuration here without a complaint, however old they are |
+| `packages.sh`, `bootstrap.sh`, `install.sh` | the installers: failures reported as such, updates, WSL |
+
+`tests/kitty.sh` with the names of tools starts the installed ones with your login
+and sends no message. `tests/distributions.sh` needs podman or docker, a network and
+5 to 15 minutes; it runs the steps under Install as an ordinary user and then
+`tests/run.sh`, on Arch, Ubuntu, Ubuntu as in WSL, Debian, Fedora, Rocky, openSUSE
+and Alpine.
 
 The installer suite never touches the real HOME: each case runs on its own
 temporary home and a copy of this checkout, with stand-ins for systemctl,

@@ -19,6 +19,9 @@ case ${1:-} in
         ;;
 esac
 
+# shellcheck source=report.sh
+. "$(dirname -- "$(readlink -f -- "$0")")/report.sh" || exit 1
+
 # Where zshrc looks: it pins ZSH, and Oh My Zsh itself honours ZSH_CUSTOM.
 ZSH_DIR=$HOME/.oh-my-zsh
 CUSTOM=${ZSH_CUSTOM:-$ZSH_DIR/custom}
@@ -60,52 +63,73 @@ as_root() {
     if ((EUID == 0)); then "$@"; else sudo "$@"; fi
 }
 
-fail=0
+PROBLEMS=0
+problem() {
+    PROBLEMS=$((PROBLEMS + 1))
+    failed "$@"
+}
+
+# What git last said goes under the step's line.
+git_said=()
+quietly() {
+    local out status=0
+    out=$("$@" 2>&1) || status=$?
+    git_said=()
+    [[ -n $out ]] && mapfile -t git_said <<<"$out"
+    return "$status"
+}
+
+# Brings the clone $1 up to date; $2 is its name.
+update() {
+    local before after
+    working "updating $2"
+    before=$(git -C "$1" rev-parse --short HEAD 2>/dev/null)
+    if ! quietly git -C "$1" pull --ff-only --quiet; then
+        warn "$2" "not updated; still at ${before:-an unknown commit}"
+        details "${git_said[@]}"
+        return 0
+    fi
+    after=$(git -C "$1" rev-parse --short HEAD 2>/dev/null)
+    if [[ $before == "$after" ]]; then ok "$2" "up to date"; else ok "$2" "updated, $before to $after"; fi
+}
 
 clone() {
     local url="$1" dest="$2" name="$3"
     if [[ -d "$dest/.git" ]]; then
-        echo "updating $name"
-        git -C "$dest" pull --ff-only --quiet ||
-            echo "  could not fast-forward $name; leaving it as it is" >&2
-        return 0
-    fi
-    if [[ -e "$dest" ]]; then
-        echo "$dest exists and is not a git clone; leaving it alone" >&2
-        fail=1
-        return 0
-    fi
-    echo "cloning $name"
-    if ! git clone --depth 1 --quiet "$url" "$dest"; then
-        echo "  failed to clone $name from $url" >&2
-        fail=1
+        update "$dest" "$name"
+    elif [[ -e "$dest" ]]; then
+        problem "$name" "$dest exists and is not a git clone, so it was left alone"
+    else
+        working "cloning $name"
+        if quietly git clone "${@:4}" --quiet "$url" "$dest"; then
+            ok "$name" "cloned"
+        else
+            problem "$name" "not cloned from $url"
+            details "${git_said[@]}" >&2
+        fi
     fi
 }
 
+title dotfiles-terminal "preparing ~ for ./install.sh"
 command -v git >/dev/null 2>&1 || {
-    echo "git is not installed" >&2
+    failed git "not installed; nothing was done"
     exit 1
 }
 
 clone https://github.com/ohmyzsh/ohmyzsh.git \
-    "$ZSH_DIR" "oh-my-zsh"
+    "$ZSH_DIR" "oh-my-zsh" --depth 1
 clone https://github.com/romkatv/powerlevel10k.git \
-    "$CUSTOM/themes/powerlevel10k" "powerlevel10k (the prompt)"
+    "$CUSTOM/themes/powerlevel10k" "powerlevel10k" --depth 1
 clone https://github.com/zsh-users/zsh-autosuggestions \
-    "$CUSTOM/plugins/zsh-autosuggestions" "zsh-autosuggestions"
+    "$CUSTOM/plugins/zsh-autosuggestions" "zsh-autosuggestions" --depth 1
 clone https://github.com/zsh-users/zsh-syntax-highlighting.git \
-    "$CUSTOM/plugins/zsh-syntax-highlighting" "zsh-syntax-highlighting"
-
-echo
+    "$CUSTOM/plugins/zsh-syntax-highlighting" "zsh-syntax-highlighting" --depth 1
 
 # The identity is set by hand, never by a script.
 if [[ -z "$(git config --global user.name)" || -z "$(git config --global user.email)" ]]; then
-    echo "git has no identity yet; set it before committing:" >&2
-    echo "  git config --global user.name  'Your Name'" >&2
-    echo "  git config --global user.email 'you@example.com'" >&2
+    todo "git identity" "not set; set it before committing:"
+    details "git config --global user.name  'Your Name'" "git config --global user.email 'you@example.com'"
 fi
-
-echo
 
 # The nvim configuration is its own repository at ~/nvim-config, linked (not
 # copied) as ~/.config/nvim so edits land in the checkout. Its owner comes
@@ -114,11 +138,9 @@ echo
 NVIM_SRC="${NVIM_CONFIG_DIR:-$HOME/nvim-config}"
 NVIM_LINK="${XDG_CONFIG_HOME:-$HOME/.config}/nvim"
 if [[ -d "$NVIM_SRC/.git" ]]; then
-    echo "updating nvim configuration"
-    git -C "$NVIM_SRC" pull --ff-only --quiet ||
-        echo "  could not fast-forward the nvim configuration; leaving it" >&2
+    update "$NVIM_SRC" "nvim configuration"
 elif [[ -e "$NVIM_SRC" || -e "$NVIM_LINK" ]]; then
-    echo "an nvim configuration is already in place; leaving it alone"
+    ok "nvim configuration" "one is already in place and was left alone"
 elif [[ -n "${NVIM_CONFIG_URL:-}" ]] || { command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; }; then
     url=${NVIM_CONFIG_URL:-}
     if [[ -z $url ]]; then
@@ -126,22 +148,21 @@ elif [[ -n "${NVIM_CONFIG_URL:-}" ]] || { command -v gh >/dev/null 2>&1 && gh au
         [[ -n $login ]] && url="https://github.com/$login/nvim-config.git"
     fi
     if [[ -z $url ]]; then
-        echo "gh is logged in but did not name the account; set NVIM_CONFIG_URL" >&2
-        fail=1
+        problem "nvim configuration" "gh is logged in but did not name the account; set NVIM_CONFIG_URL"
     else
-        echo "cloning nvim configuration from $url"
         mkdir -p "$(dirname "$NVIM_SRC")"
-        git clone --quiet "$url" "$NVIM_SRC" || {
-            echo "  clone failed" >&2
-            fail=1
-        }
+        clone "$url" "$NVIM_SRC" "nvim configuration"
     fi
 else
-    echo "no nvim configuration and no way to find one; set NVIM_CONFIG_URL" >&2
+    skip "nvim configuration" "none here, and NVIM_CONFIG_URL names none"
 fi
 if [[ -d "$NVIM_SRC" && ! -e "$NVIM_LINK" ]]; then
     mkdir -p "$(dirname "$NVIM_LINK")"
-    ln -s "$NVIM_SRC" "$NVIM_LINK" && echo "linked $NVIM_LINK -> $NVIM_SRC"
+    if ln -s "$NVIM_SRC" "$NVIM_LINK"; then
+        ok "nvim link" "$NVIM_LINK -> $NVIM_SRC"
+    else
+        problem "nvim link" "could not link $NVIM_LINK to $NVIM_SRC"
+    fi
 fi
 
 # A fresh account gets bash; zshrc only applies once zsh is the login shell.
@@ -163,27 +184,28 @@ else
 fi
 
 if [[ -z "$ZSH_BIN" ]]; then
-    echo "zsh is not installed, so the login shell was left as $CURRENT_SHELL" >&2
-    fail=1
+    problem "login shell" "zsh is not installed, so it was left as $CURRENT_SHELL"
 elif [[ "$CURRENT_SHELL" == "$ZSH_BIN" ]]; then
-    echo "login shell: already $ZSH_BIN"
+    ok "login shell" "already $ZSH_BIN"
 elif ! grep -qxF "$ZSH_BIN" /etc/shells 2>/dev/null; then
     # chsh refuses an unlisted shell without saying why, and login services
     # check the list too.
-    echo "$ZSH_BIN is missing from /etc/shells, so the login shell was not changed" >&2
-    echo "  echo $ZSH_BIN | sudo tee -a /etc/shells" >&2
-    fail=1
-elif acquire_sudo && as_root "${set_shell[@]}"; then
-    echo "login shell: $CURRENT_SHELL -> $ZSH_BIN (takes effect at the next login)"
+    problem "login shell" "not changed, because /etc/shells does not list $ZSH_BIN; run:"
+    details "echo $ZSH_BIN | sudo tee -a /etc/shells" >&2
+elif acquire_sudo && as_root "${set_shell[@]}" &&
+    [[ "$(getent passwd "$USER_NAME" | cut -d: -f7)" == "$ZSH_BIN" ]]; then
+    ok "login shell" "$CURRENT_SHELL -> $ZSH_BIN (takes effect at the next login)"
 else
-    echo "could not change the login shell; it is still $CURRENT_SHELL" >&2
-    echo "  sudo ${set_shell[*]}" >&2
-    fail=1
+    problem "login shell" "not changed; it is still $CURRENT_SHELL; run:"
+    details "sudo ${set_shell[*]}" >&2
 fi
 
 echo
-if ((fail)); then
-    echo "finished with problems; see the messages above" >&2
+if ((PROBLEMS)); then
+    failed bootstrap "$PROBLEMS not done; see FAILED above"
     exit 1
+elif ((WARNINGS)); then
+    warn bootstrap "ready, but $WARNINGS not updated; now run ./install.sh"
+else
+    ok bootstrap "ready; now run ./install.sh"
 fi
-echo "shell environment ready; now run ./install.sh"

@@ -1,14 +1,17 @@
 #!/usr/bin/env bash
 # Installs what packages.txt names and the system lacks, before install.sh
 # checks its premise (zsh, kitty, nvim and git come from here), with pacman,
-# apt, dnf or zypper. Never a reinstall, and never a system upgrade. Silent when
-# nothing is missing; without a terminal it only says what is.
-#   packages.sh [--check]     exit 3: missing, and no terminal to install in
+# apt, dnf or zypper. Never a reinstall, and never a system upgrade. Without a
+# terminal it only says what is missing.
+#   packages.sh [--check]     exit 1: some did not install; 3: missing, and no
+#                             terminal to install in
 set -uo pipefail
 
 HERE=$(cd -- "$(dirname -- "$(readlink -f -- "$0")")" && pwd)
 # shellcheck source=distro.sh
 . "$HERE/distro.sh" || exit 1
+# shellcheck source=report.sh
+. "$HERE/report.sh" || exit 1
 CHECK=0
 case ${1:-} in "") ;; --check) CHECK=1 ;; *)
     echo "usage: packages.sh [--check]" >&2
@@ -53,9 +56,16 @@ case $family in
         manager=zypper
         install=(zypper install)
         ;;
-    *) exit 0 ;;
+    # install.sh names the programs that are missing, and the command for each.
+    *)
+        skip packages "not installed for you on this distribution"
+        exit 0
+        ;;
 esac
-command -v "$manager" >/dev/null 2>&1 || exit 0
+command -v "$manager" >/dev/null 2>&1 || {
+    warn packages "not checked: $manager is not here"
+    exit 0
+}
 if [[ $family == fedora || $family == suse ]]; then
     missing() {
         local name
@@ -87,16 +97,22 @@ declare -A renamed=()
 while read -r name others; do
     for other in $others; do renamed[$name,${other%%=*}]=${other#*=}; done
 done < <(sed 's/#.*//' -- "$HERE/packages-names.txt")
+wsl=0
+in_wsl && wsl=1
 mapfile -t want < <(sed -E 's/#.*//; s/[[:space:]]+//g; /^$/d' -- "$HERE/packages.txt" | while read -r name; do
     here=$name
     if [[ $family != arch ]]; then
         here=${renamed[$name,$family]:-$here}
         for ((i = ${#ids[@]} - 1; i >= 0; i--)); do here=${renamed[$name,${ids[i]}]:-$here}; done
     fi
+    ((wsl)) && here=${renamed[$name,wsl]:-$here}
     [[ $here == - ]] || echo "$here"
 done | LC_ALL=C sort -u)
 mapfile -t need < <(missing "${want[@]}")
-((${#need[@]})) || exit 0
+((${#need[@]})) || {
+    ok packages "all ${#want[@]} are installed"
+    exit 0
+}
 
 # Not in any enabled repository: said, and left. dnf and zypper would fetch their
 # lists for this, and --check writes nothing.
@@ -106,28 +122,45 @@ if ! ((CHECK)) || [[ $family == arch || $family == debian ]]; then
 fi
 get=()
 for p in "${need[@]}"; do [[ " ${absent[*]} " == *" $p "* ]] || get+=("$p"); done
-((${#absent[@]})) && echo "packages: in no enabled repository: ${absent[*]}"
-if [[ $family == debian ]] && ((${#absent[@]})); then
-    echo "packages: if apt has never fetched its lists here, run sudo apt-get update first"
-fi
-if [[ $family == fedora && ${ids[0]} != fedora ]] && ((${#absent[@]})); then
-    echo "packages: RHEL and its rebuilds have some of these only in EPEL (https://docs.fedoraproject.org/en-US/epel/)"
+if ((${#absent[@]})); then
+    warn packages "${#absent[@]} in no enabled repository"
+    details "${absent[*]}"
+    if [[ $family == debian ]]; then
+        details "if apt has never fetched its lists here, run sudo apt-get update first"
+    elif [[ $family == fedora && ${ids[0]} != fedora ]]; then
+        details "RHEL and its rebuilds have some only in EPEL (https://docs.fedoraproject.org/en-US/epel/)"
+    fi
 fi
 ((${#get[@]})) || exit 0
-echo "packages: missing (${#get[@]}): ${get[*]}"
-((CHECK)) && exit 0
+if ((CHECK)); then
+    todo packages "${#get[@]} of ${#want[@]} are missing"
+    details "${get[*]}"
+    exit 0
+fi
 if image_based "$release"; then
-    echo "packages: none installed, because this system is an image; add them the way it provides"
+    warn packages "${#get[@]} are missing; this system is an image, so add them the way it provides"
+    details "${get[*]}"
     exit 0
 fi
 if ! { : </dev/tty; } 2>/dev/null; then
-    echo "packages: none installed, with no terminal to confirm them in; run ./install.sh in one"
+    warn packages "${#get[@]} are missing, with no terminal to confirm them in; run ./install.sh in one"
+    details "${get[*]}"
     exit 3
 fi
+info packages "${#get[@]} are missing; $manager shows them and asks"
+details "${get[*]}"
 as_root=(sudo)
 ((EUID)) || as_root=()
 # shellcheck disable=SC2024 # the terminal is read here, as the manager's answers
 if ! "${as_root[@]}" "${install[@]}" -- "${get[@]}" </dev/tty; then
-    echo "packages: $manager installed none of them; if it could not fetch, update the system first" >&2
+    failed packages "$manager did not install them; if it could not fetch, update the system first"
     exit 1
 fi
+# What the manager says is not taken on trust.
+mapfile -t need < <(missing "${get[@]}")
+if ((${#need[@]})); then
+    failed packages "$manager ended well, but ${#need[@]} are still missing"
+    details "${need[*]}" >&2
+    exit 1
+fi
+ok packages "${#get[@]} installed"

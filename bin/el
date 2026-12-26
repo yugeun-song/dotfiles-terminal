@@ -78,7 +78,5 @@ if [ -n "${NO_COLOR+x}" ]; then
     exec ls -lAh "$@"
 elif ls --color=auto -d / >/dev/null 2>&1; then
     exec ls --color=auto -lAh "$@"
-elif ls -G -d / >/dev/null 2>&1; then
-    exec ls -G -lAh "$@"
 fi
 exec ls -lAh "$@"

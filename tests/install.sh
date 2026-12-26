@@ -95,6 +95,8 @@ setup() {
     printf '#!/bin/sh\n[ "$1 $2" = "--user show-environment" ] && cat "%s"\nexit 0\n' "$T/session-env" >"$T/bin/systemctl"
     printf '#!/bin/sh\necho "   * user-specific init file: $HOME/.gdbinit"\n' >"$T/bin/gdb"
     printf '#!/bin/sh\nprintf "CaskaydiaCove Nerd Font Mono\\nPretendard\\n"\n' >"$T/bin/fc-list"
+    # The premise needs kitty, which a machine without a screen may lack.
+    command -v kitty >/dev/null 2>&1 || printf '#!/bin/sh\necho "kitty 0.40.0"\n' >"$T/bin/kitty"
     chmod +x "$T/bin/"*
     TPATH=$T/bin:/usr/bin:/bin
 }
@@ -158,9 +160,9 @@ is "usage errors write nothing" "$(entries)" ".oh-my-zsh "
 setup
 run
 is "fresh install" "$code" 0
-has "fresh install installs zshrc" "$out" "├── ✓ ~/.zshrc"
-has "fresh install names the premise" "$out" "✓ premise: Arch Linux (arch family), zsh"
-has "fresh install ends in place" "$out" "✓ everything is in place"
+has "fresh install installs zshrc" "$out" "         + ~/.zshrc"
+has "fresh install names the premise" "$out" "[  OK  ] premise  Arch Linux (arch family), zsh"
+has "fresh install ends in place" "$out" "[  OK  ] install  everything is in place"
 plain "plain output without a terminal" "$out"
 same "zshrc content" "$T/home/.zshrc" "$T/repo/zsh/zshrc"
 same "caps-lock goes under XDG_CONFIG_HOME's default" "$T/home/.config/zsh/caps-lock.zsh" "$T/repo/zsh/config/caps-lock.zsh"
@@ -195,17 +197,17 @@ printf '# added by another tool\nexport FOO=1\n' >>"$T/home/.zshrc"
 before=$(tree)
 run --check
 is "--check with a conflict" "$code" 1
-has "--check names the conflict" "$out" "✗ conflict ~/.zshrc"
+has "--check names the conflict" "$out" "! conflict: ~/.zshrc"
 is "--check writes nothing" "$(tree)" "$before"
 
 answer y
 is "conflict answered y" "$code" 0
-has "the conflict header" "$out" "✗ conflict  ~/.zshrc: not what this repository installed"
+has "the conflict header" "$out" "[ TODO ] conflict  ~/.zshrc: not what this repository installed"
 has "the installed side of the diff" "$out" "--- ~/.zshrc (installed)"
 has "the repository side of the diff" "$out" "+++ zsh/zshrc (repository)"
 has "removed lines carry their number" "$out" "│ -export FOO=1"
 has "the prompt" "$out" "Overwrite ~/.zshrc? [y] yes  [n] no, keep it and stop  [a] all, this and every later conflict:"
-has "y marks the overwrite" "$out" "overwritten after a conflict: ~/.zshrc"
+has "y marks the overwrite" "$out" "+ ~/.zshrc (overwritten after a conflict)"
 plain "plain output on a pty with NO_COLOR" "$out"
 same "y overwrites" "$T/home/.zshrc" "$T/repo/zsh/zshrc"
 
@@ -213,16 +215,16 @@ printf 'export FOO=1\n' >>"$T/home/.zshrc"
 printf 'export BAR=1\n' >>"$T/home/.bashrc"
 answer n
 is "conflict answered n" "$code" 1
-has "n stops there" "$out" "✗ stopped: kept ~/.zshrc as it is"
-has "n lists what was not done" "$out" "not done ("
-has "the rest is listed" "$out" "├── ~/.bashrc"
+has "n stops there" "$out" "[FAILED] stopped  kept ~/.zshrc as it is"
+has "n lists what was not done" "$out" "written before the stop; not done:"
+has "the rest is listed" "$out" "         ~/.bashrc"
 differs "n keeps the file" "$T/home/.zshrc" "$T/repo/zsh/zshrc"
 differs "n reaches nothing after it" "$T/home/.bashrc" "$T/repo/bash/bashrc"
 
 answer a
 is "conflict answered a" "$code" 0
 is "a asks once" "$(grep -c 'every later conflict:' <<<"$out")" 1
-has "a forces the rest" "$out" "overwritten after a conflict: ~/.bashrc"
+has "a forces the rest" "$out" "+ ~/.bashrc (overwritten after a conflict)"
 same "a overwrites the first" "$T/home/.zshrc" "$T/repo/zsh/zshrc"
 same "a overwrites the second" "$T/home/.bashrc" "$T/repo/bash/bashrc"
 
@@ -233,7 +235,7 @@ has "no terminal says what to do" "$out" "rerun in a terminal to choose, or with
 differs "no terminal keeps the file" "$T/home/.zshrc" "$T/repo/zsh/zshrc"
 run --force
 is "--force" "$code" 0
-has "--force names what it overwrote" "$out" "overwritten after a conflict: ~/.zshrc"
+has "--force names what it overwrote" "$out" "+ ~/.zshrc (overwritten after a conflict)"
 same "--force overwrites" "$T/home/.zshrc" "$T/repo/zsh/zshrc"
 
 # An existing file that was there before any install is a conflict too.
@@ -242,7 +244,7 @@ mkdir -p "$T/home/.config/tmux"
 printf 'set -g status off\n' >"$T/home/.config/tmux/tmux.conf"
 run
 is "a file from before the first install" "$code" 1
-has "a file from before the first install is a conflict" "$out" "✗ conflict  ~/.config/tmux/tmux.conf"
+has "a file from before the first install is a conflict" "$out" "[ TODO ] conflict  ~/.config/tmux/tmux.conf"
 
 # ---- what counts as ours ----
 setup
@@ -273,13 +275,13 @@ git -C "$T/repo" rm -q kitty/scroll_mark.py
 commit "drop scroll_mark"
 run --check
 is "--check sees the stale file" "$code" 1
-has "--check calls it stale" "$out" "├── stale scroll_mark.py"
+has "--check calls it stale" "$out" "! stale scroll_mark.py"
 run
 is "prune" "$code" 0
 if [[ ! -e $T/home/.config/kitty/scroll_mark.py ]]; then pass; else fail "a dropped file is removed"; fi
 if [[ -e $T/home/.config/kitty/current-theme.conf ]]; then pass; else fail "a file the repository never had stays"; fi
 has "and it is pointed out" "$out" "left current-theme.conf: not from this repository"
-has "the removal is a branch" "$out" "├── ✓ removed scroll_mark.py"
+has "the removal is listed" "$out" "         - scroll_mark.py"
 printf '# mine\n' >>"$T/home/.config/kitty/search.py"
 git -C "$T/repo" rm -q kitty/search.py
 commit "drop search"
@@ -301,20 +303,30 @@ for fixture in "debian:debian:Debian GNU/Linux 13:" "ubuntu:debian:Ubuntu 24.04 
     IFS=: read -r id family name like <<<"$fixture"
     printf 'ID=%s\nID_LIKE="%s"\nPRETTY_NAME="%s"\n' "$id" "$like" "$name" >"$T/os-release"
     run --check
-    has "$id is recognised" "$out" "✓ premise: $name ($family family)"
+    has "$id is recognised" "$out" "[  OK  ] premise  $name ($family family)"
 done
 is "recognising writes nothing" "$(entries)" ".oh-my-zsh "
 printf 'ID=nixos\nPRETTY_NAME="NixOS 25.05"\n' >"$T/os-release"
 run
 is "an unknown distribution" "$code" 1
 has "an unknown distribution says why" "$out" "NixOS 25.05 is not a distribution this repository recognises"
-has "the premise failure heads the output" "$out" "✗ the premise is not met; nothing was written"
+has "the premise failure heads the output" "$out" "[FAILED] premise  the premise is not met; nothing was written"
 is "an unknown distribution writes nothing" "$(entries)" ".oh-my-zsh "
 printf 'ID=endeavouros\nID_LIKE=arch\n' >"$T/os-release"
 run
 is "an Arch derivative" "$code" 0
 
 setup
+rm -f "$T/bin/kitty"
+echo 6.6.87.2-microsoft-standard-WSL2 >"$T/kernel"
+TPATH=$T/bin:$WORK/nokitty
+run_with DOTFILES_KERNEL_RELEASE="$T/kernel" --
+is "WSL needs no kitty" "$code" 0
+if [[ -e $T/home/.config/fastfetch/config.jsonc ]]; then pass; else fail "Arch gets the configuration of its logo"; fi
+has "WSL is named" "$out" "Arch Linux (arch family) in WSL, zsh"
+if [[ -e $T/home/.config/kitty ]]; then fail "WSL gets no kitty.conf"; else pass; fi
+setup
+rm -f "$T/bin/kitty"
 TPATH=$T/bin:$WORK/nokitty
 run
 is "kitty missing" "$code" 1
@@ -377,19 +389,94 @@ printf '# change\n' >>"$T/repo/kitty/kitty.conf"
 chmod 555 "$T/home/.config/kitty"
 run
 is "an unwritable directory" "$code" 1
-has "the failed write is named" "$out" "✗ stopped: could not write ~/.config/kitty/kitty.conf"
-has "what remains is listed" "$out" "── ~/.zshrc"
+has "the failed write is named" "$out" "[FAILED] stopped  could not write ~/.config/kitty/kitty.conf"
+has "what remains is listed" "$out" "         ~/.zshrc"
 chmod 755 "$T/home/.config/kitty"
+
+# A step that fails lets the rest go on, and the run never ends as if it had worked.
+setup
+mkdir -p "$T/home/.claude"
+echo '{broken' >"$T/home/.claude/settings.json"
+run
+is "settings that cannot be read" "$code" 1
+has "the step is marked as failed" "$out" "[FAILED] AI tool settings  1 not done"
+has "the end says so too" "$out" "[FAILED] install  1 not done"
+lacks "and claims nothing" "$out" "everything is in place"
+same "the rest is installed" "$T/home/.zshrc" "$T/repo/zsh/zshrc"
+is "the broken file is left alone" "$(<"$T/home/.claude/settings.json")" '{broken'
+setup
+printf '#!/bin/sh\nexit 1\n' >"$T/bin/rdoc"
+chmod +x "$T/bin/rdoc"
+run
+is "rdoc fails" "$code" 1
+has "and is reported as failed" "$out" "[FAILED] gdb, git and irb  1 not done"
+setup
+mkdir -p "$T/home/.local/state/dotfiles-terminal/installed"
+run
+is "the record cannot be written" "$code" 1
+has "and that is reported" "$out" "[FAILED] record"
+setup
+ln -s "$T/elsewhere" "$T/home/.gdbinit"
+run
+is "a gdbinit that is a link" "$code" 0
+has "is something to look at" "$out" "[ WARN ] gdb, git and irb"
+has "to the end" "$out" "[ WARN ] install  in place, but"
+
+# ---- update ----
+# A bare repository stands for the forge, and a second clone for another machine.
+setup
+branch=$(git -C "$T/repo" symbolic-ref --short HEAD)
+git clone -q --bare "$T/repo" "$T/forge.git"
+git -C "$T/repo" remote add origin "$T/forge.git"
+git -C "$T/repo" fetch -q origin
+git -C "$T/repo" branch -q -u "origin/$branch"
+git clone -q "$T/forge.git" "$T/other"
+publish() {
+    echo "# $1" >>"$T/other/kitty/kitty.conf"
+    git -C "$T/other" -c user.name=test -c user.email=test@test commit -qam "$1"
+    git -C "$T/other" push -q
+}
+run
+is "an install from a clone" "$code" 0
+has "a first run installs" "$out" "dotfiles-terminal  installing into ~"
+has "a clone that is current" "$out" "[  OK  ] repository  up to date at "
+publish one
+before=$(git -C "$T/repo" rev-parse HEAD)
+run --offline
+has "--offline installs what is here" "$out" "(0 written,"
+is "--offline fetches nothing" "$(git -C "$T/repo" rev-parse HEAD '@{upstream}' | sort -u)" "$before"
+run --check
+is "--check fetches nothing" "$(git -C "$T/repo" rev-parse '@{upstream}')" "$before"
+run
+is "an update" "$code" 0
+has "a later run updates" "$out" "dotfiles-terminal  updating ~"
+has "the checkout is updated" "$out" "[  OK  ] repository  updated by 1 commits"
+is "the newer file is installed" "$(tail -n 1 "$T/home/.config/kitty/kitty.conf")" "# one"
+publish two
+echo "# mine" >>"$T/repo/yazi/theme.toml"
+run
+is "changes made here" "$code" 0
+has "stop the update" "$out" "[ INFO ] repository  not updated, because it has changes"
+is "and stay" "$(tail -n 1 "$T/repo/yazi/theme.toml")" "# mine"
+commit mine
+run
+is "a commit made here" "$code" 0
+has "is a warning" "$out" "[ WARN ] repository  1 commits behind, with commits of its own"
+has "to the end" "$out" "[ WARN ] install  in place, but"
+git -C "$T/repo" remote set-url origin "$T/gone.git"
+run
+is "a forge that does not answer" "$code" 0
+has "is said" "$out" "[ WARN ] repository  its upstream did not answer"
 
 # ---- colour ----
 setup
 coloured
 is "a coloured run" "$code" 0
 has "colour on a terminal" "$out" "$esc"
-has "the check mark is green" "$out" "$esc""32m✓"
+has "the status is green" "$out" "$esc""32m  OK  "
 has "the title is bold cyan" "$out" "$esc""1m$esc""36mdotfiles-terminal"
 coloured --check
-has "--check is coloured too" "$out" "$esc""32m✓$esc""0m everything installed is current"
+has "--check is coloured too" "$out" "check$esc""0m  $esc""2meverything installed is current"
 
 # ---- fixes from the 2026-10-14 review ----
 # A pwndbg source line inside a define runs with it and stays there; one at
@@ -438,7 +525,7 @@ is "an update takes the write bit back" "$(stat -c %a "$T/home/.zshrc")" 644
 setup
 printf 'PRETTY_NAME="Arch Linux"\nID=arch' >"$T/os-release"
 run --check
-has "a last line without a newline is read" "$out" "✓ premise: Arch Linux (arch family)"
+has "a last line without a newline is read" "$out" "[  OK  ] premise  Arch Linux (arch family)"
 
 # show-environment quotes a value with a space as $'...'.
 setup
@@ -453,7 +540,7 @@ setup
 mkdir -p "$T/home/.config/debug-max"
 cp "$T/repo/shell/debug.sh" "$T/home/.config/debug-max/debug-max.sh"
 run
-has "the old copy goes" "$out" "removed ~/.config/debug-max/debug-max.sh"
+has "the old copy goes" "$out" "- ~/.config/debug-max/debug-max.sh"
 if [[ -e "$T/home/.config/debug-max" ]]; then fail "its empty directory stays"; else pass; fi
 has "the shells read it from the shell directory" "$(cat "$T/home/.zshrc")" '/shell/debug.sh'
 setup

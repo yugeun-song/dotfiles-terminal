@@ -26,6 +26,13 @@ ulimit -c unlimited 2>/dev/null
 # Where the on-demand capture helpers write their logs.
 export DEBUGMAX_LOGDIR="${DEBUGMAX_LOGDIR:-$HOME/debug-logs}"
 
+# Says which package a helper needs, instead of a bare "command not found".
+_debug_needs() {
+    command -v "$1" >/dev/null 2>&1 && return 0
+    echo "$1 is not installed${2:+; $2}" >&2
+    return 127
+}
+
 # ---------------------------------------------------------------------------
 # debugmax: run a program under maximum PASSIVE instrumentation at once.
 #   Usage: debugmax ./prog [args...]
@@ -41,6 +48,7 @@ debugmax() {
         echo "usage: debugmax <program> [args...]" >&2
         return 2
     }
+    _debug_needs strace || return
     local ts base dir
     ts=$(date +%Y%m%d-%H%M%S)
     base=${1##*/}
@@ -51,8 +59,14 @@ debugmax() {
         MALLOC_CHECK_=3 MALLOC_PERTURB_=165 GLIBC_TUNABLES=glibc.malloc.check=3 \
         strace -f -yy -T -tt -s 4096 -e trace=all -o "$dir/strace.log" "$@"
     local rc=$?
-    echo "[debugmax] exit=$rc  (strace: $dir/strace.log ; ld.so: $dir/ld.<pid>)" >&2
-    echo "[debugmax] crashed? -> coredumpctl gdb $base" >&2
+    echo "[debugmax] exit=$rc  (strace: $dir/strace.log)" >&2
+    # LD_DEBUG is glibc's: musl (Alpine) and a static program write nothing.
+    if [ -n "$(find "$dir" -name 'ld.*' 2>/dev/null)" ]; then
+        echo "[debugmax] ld.so: $dir/ld.<pid>" >&2
+    else
+        echo "[debugmax] no ld.so log: the program is static, or its C library is not glibc" >&2
+    fi
+    echo "[debugmax] crashed? -> lastcore $base" >&2
     return $rc
 }
 
@@ -61,10 +75,10 @@ debugmax() {
 # ---------------------------------------------------------------------------
 
 # Every syscall, fully decoded (fds, sockets, paths), with timing + timestamps.
-straceall() { strace -f -yy -T -tt -s 4096 -e trace=all "$@"; }
+straceall() { _debug_needs strace && strace -f -yy -T -tt -s 4096 -e trace=all "$@"; }
 
 # Every library call, plus the syscalls underneath them.
-ltraceall() { ltrace -f -S -s 200 "$@"; }
+ltraceall() { _debug_needs ltrace && ltrace -f -S -s 200 "$@"; }
 
 # Dynamic linker internals only. Override the classes with LD_DEBUG_CLASSES=
 # (e.g. bindings, reloc, symbols, versions, scopes, files, statistics).
@@ -74,13 +88,18 @@ lddebug() { LD_DEBUG="${LD_DEBUG_CLASSES:-all}" "$@"; }
 loadedlibs() { LD_TRACE_LOADED_OBJECTS=1 "$@"; }
 
 # Hardware/software perf counters + a cache/branch breakdown.
-perfstat() { perf stat -d -d -d "$@"; }
+perfstat() { _debug_needs perf "it belongs to one kernel: linux-tools-\$(uname -r) on Ubuntu, built from Microsoft's kernel source in WSL" && perf stat -d -d -d "$@"; }
 
 # Run with ASLR OFF so addresses are reproducible run to run.
 norand() { setarch "$(uname -m)" -R "$@"; }
 
-# Open the most recent core dump (or one for NAME) in gdb+pwndbg.
-lastcore() { coredumpctl gdb "${1:-}"; }
+# Open the most recent core dump (or one for NAME) in gdb+pwndbg. Debian and Ubuntu
+# do not install systemd-coredump by themselves; without it the kernel's
+# core_pattern says where a dump goes.
+lastcore() {
+    _debug_needs coredumpctl "install systemd-coredump, or look where $(cat /proc/sys/kernel/core_pattern 2>/dev/null) puts them" || return
+    coredumpctl gdb "${1:-}"
+}
 
 # Full static picture of an ELF: headers, segments, sections, dynamic, relocs,
 # symbols, notes/build-id, and DWARF presence.
@@ -89,7 +108,8 @@ elfinfo() {
         echo "usage: elfinfo <file>" >&2
         return 2
     }
-    eu-readelf -a "$1" 2>/dev/null || readelf -aW "$1"
+    eu-readelf -a "$1" 2>/dev/null && return
+    _debug_needs readelf "it is in binutils" && readelf -aW "$1"
 }
 
 # List every debug-max helper.

@@ -20,7 +20,7 @@ ok() {
 
 S=$WORK/stub
 mkdir -p "$WORK/bin" "$WORK/sys" "$S" "$WORK/repo"
-cp "$REPO/packages.sh" "$REPO/distro.sh" "$WORK/repo/"
+cp "$REPO"/{packages,distro,report}.sh "$WORK/repo/"
 printf 'zsh\nkitty # a note\n\neza\n' >"$WORK/repo/packages.txt"
 printf 'eza debian=eza-deb ubuntu=- fedora=- # a note\n' >"$WORK/repo/packages-names.txt"
 cat >"$WORK/bin/pacman" <<'STUB'
@@ -32,7 +32,8 @@ case $1 in
     -Si) shift; shift; b=0
         for p in "$@"; do grep -qxF -- "$p" "$STUB/absent" 2>/dev/null && { echo "error: package '$p' was not found" >&2; b=1; }; done
         exit "$b" ;;
-    *) echo "pacman $*" >>"$STUB/log" ;;
+    *) echo "pacman $*" >>"$STUB/log"
+        [[ -e $STUB/useless ]] || : >"$STUB/missing" ;;
 esac
 STUB
 # The other three share one stub: each name in "missing" is not installed, and
@@ -55,6 +56,7 @@ case ${0##*/} in
             done
         else
             echo "${0##*/} $*" >>"$STUB/log"
+            [[ -e $STUB/useless ]] || : >"$STUB/missing"
         fi
         ;;
 esac
@@ -90,7 +92,7 @@ printf 'ID="rocky"\nID_LIKE="rhel centos fedora"\n' >"$WORK/fedora"
 printf 'ID="opensuse-tumbleweed"\nID_LIKE="opensuse suse"\n' >"$WORK/suse"
 printf 'ID=steamos\nID_LIKE=arch\n' >"$WORK/steamos"
 printf 'ID=nixos\n' >"$WORK/nixos"
-run() { env -i HOME="$WORK" PATH="$WORK/bin:$WORK/sys" STUB="$S" DOTFILES_OS_RELEASE="$WORK/$1" DOTFILES_OSTREE="${ostree:-/none}" timeout 30 "${@:2}"; }
+run() { env -i HOME="$WORK" PATH="$WORK/bin:$WORK/sys" STUB="$S" DOTFILES_OS_RELEASE="$WORK/$1" DOTFILES_OSTREE="${ostree:-/none}" DOTFILES_KERNEL_RELEASE="${kernel:-/dev/null}" timeout 30 "${@:2}"; }
 for t in pacman sudo dpkg-query rpm apt-cache apt-get dnf zypper; do
     [[ $(run arch bash -c "command -v $t") == "$WORK/bin/$t" ]] || {
         echo "FAIL  packages: $t is not its stub; no test was run"
@@ -99,7 +101,7 @@ for t in pacman sudo dpkg-query rpm apt-cache apt-get dnf zypper; do
 done
 setup() {
     : >"$S/log"
-    rm -f "$S/absent"
+    rm -f "$S/absent" "$S/useless"
     printf '%s\n' "$@" >"$S/missing"
 }
 log() { tr '\n' ';' <"$S/log"; }
@@ -107,7 +109,7 @@ log() { tr '\n' ';' <"$S/log"; }
 setup ""
 out=$(run arch setsid -w bash "$WORK/repo/packages.sh" </dev/null 2>&1)
 code=$?
-ok "nothing missing: silent" "$code:$out:$(log)" "0::"
+ok "nothing missing: said, and nothing done" "$code:$out:$(log)" "0:[  OK  ] packages  all 3 are installed:"
 setup kitty eza
 out=$(run arch python3 -I "$WORK/pty.py" bash "$WORK/repo/packages.sh" 2>&1)
 code=$?
@@ -116,7 +118,17 @@ setup kitty eza
 printf 'eza\n' >"$S/absent"
 out=$(run arch python3 -I "$WORK/pty.py" bash "$WORK/repo/packages.sh" 2>&1)
 code=$?
+[[ $out == *"[ WARN ] packages  1 in no enabled repository"* ]]
+named=$?
+ok "and is named" "$named" 0
 ok "one no repository carries is left" "$code:$(log)" "0:sudo pacman -S --needed -- kitty;pacman -S --needed -- kitty;"
+setup kitty
+: >"$S/useless"
+out=$(run arch python3 -I "$WORK/pty.py" bash "$WORK/repo/packages.sh" 2>&1)
+code=$?
+[[ $out == *"[FAILED] packages  pacman ended well, but 1 are still missing"* ]]
+named=$?
+ok "a manager that installs nothing is not believed" "$code:$named" "1:0"
 setup kitty
 out=$(run arch setsid -w bash "$WORK/repo/packages.sh" </dev/null 2>&1)
 code=$?
@@ -132,25 +144,39 @@ setup kitty eza-deb eza
 in_terminal debian
 ok "Debian: apt, and its own name" "$code:$(log)" "0:sudo apt-get install -- eza-deb kitty;apt-get install -- eza-deb kitty;"
 printf 'ID=linuxmint\nID_LIKE="ubuntu debian"\n' >"$WORK/mint"
-: >"$S/log"
+setup kitty eza-deb eza
 in_terminal mint
 ok "Mint: what Ubuntu lacks counts before Debian" "$code:$(log)" "0:sudo apt-get install -- kitty;apt-get install -- kitty;"
+setup kitty eza-deb eza
 in_terminal fedora
 ok "Rocky: dnf, without what it lacks" "$code:$(log | sed 's/.*;sudo/sudo/')" "0:sudo dnf install -- kitty;dnf install -- kitty;"
 setup kitty eza
 echo eza >"$S/absent"
 in_terminal suse
 ok "openSUSE: zypper, without what no repository has" "$code:$(log)" "0:sudo zypper install -- kitty;zypper install -- kitty;"
+echo 6.6.87.2-microsoft-standard-WSL2 >"$WORK/kernel"
+setup kitty wl-clipboard eza
+printf 'kitty wsl=-\n' >>"$WORK/repo/packages-names.txt"
+kernel=$WORK/kernel in_terminal arch
+ok "WSL: no terminal of its own" "$code:$(log)" "0:sudo pacman -S --needed -- eza;pacman -S --needed -- eza;"
 setup kitty
 in_terminal steamos
 ok "SteamOS is an image: nothing" "$code:$(log)" "0:"
 ostree=$WORK/arch in_terminal fedora
 ok "Fedora Atomic is an image: nothing" "$code:$(log)" "0:"
 in_terminal nixos
-ok "an unknown distribution: nothing" "$code:$out:$(log)" "0::"
+ok "an unknown distribution: nothing" "$code:$(log)" "0:"
 mv "$WORK/bin/dnf" "$WORK/dnf"
 in_terminal fedora
-ok "without the package manager: nothing" "$code:$out:$(log)" "0::"
+ok "without the package manager: nothing" "$code:$(log)" "0:"
+
+wsl() {
+    echo "$2" >"$WORK/kernel"
+    ok "kernel $2" "$(DOTFILES_KERNEL_RELEASE=$WORK/kernel bash -c '. "$0/distro.sh"; in_wsl && echo yes || echo no' "$REPO")" "$1"
+}
+wsl yes 6.6.87.2-microsoft-standard-WSL2
+wsl yes 4.4.0-19041-Microsoft
+wsl no 7.3.10-arch1-1
 
 family() {
     printf '%b' "$2" >"$WORK/release"

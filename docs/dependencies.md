@@ -69,7 +69,7 @@ From the official repositories, in `packages.txt` except where noted:
 | Ruby, irb | no irb helpers | | BSD-2-Clause, Ruby |
 | LuaJIT | no LuaJIT helpers | | MIT |
 | Racket (not listed) | no `cnum` | | MIT, Apache-2.0 |
-| fastfetch | its configuration lies unused | Ubuntu 24.04 | MIT |
+| fastfetch | nothing; its configuration is installed on Arch only | Ubuntu 24.04 | MIT |
 | yazi | the same | Debian, Ubuntu, Fedora, RHEL | MIT |
 | glow | its alias lies unused | Ubuntu, Fedora, RHEL | MIT |
 | gh | git asks for GitHub credentials itself | | MIT |
@@ -89,6 +89,8 @@ From their makers, never installed by this repository:
 
 The tests also use shellcheck (GPL-3.0), shfmt, stylua, oxfmt, rubocop, ruff, taplo
 and rumdl (BSD, MPL-2.0 or MIT), and skip a check whose tool is missing.
+`tests/distributions.sh` needs podman (Apache-2.0) or docker (Apache-2.0), and
+installs Xvfb and Mesa (MIT) in its containers.
 
 None of these programs is copied or linked here. They come from the distribution or
 from their own repositories, so their licenses bind whoever distributes them.

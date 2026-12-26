@@ -44,6 +44,9 @@ for shell in bash zsh; do
     is "$shell: empty entries go" "$(order "$shell" "/usr/bin::/bin:")" "/usr/bin:/bin:$USER_DIRS"
     is "$shell: an empty PATH" "$(order "$shell" "")" "$USER_DIRS"
     is "$shell: a missing user directory is not added" "$(order "$shell" "/usr/bin:$H/.ghcup/bin")" "/usr/bin:$USER_DIRS"
+    is "$shell: Windows' directories come after the user's" \
+        "$(order "$shell" "/mnt/c/Program Files/nodejs:/usr/bin:$H/.local/bin:/mnt/d/x")" "/usr/bin:$USER_DIRS:/mnt/c/Program Files/nodejs:/mnt/d/x"
+    is "$shell: a mount that is no drive stays" "$(order "$shell" "/mnt/data/bin:/usr/bin")" "/mnt/data/bin:/usr/bin:$USER_DIRS"
     is "$shell: twice is once" "$(order "$shell" "/usr/bin" ". \"\$FILE\"")" "/usr/bin:$USER_DIRS"
 done
 if command -v zsh >/dev/null 2>&1; then

@@ -109,11 +109,10 @@ _clipboard_backends() {
     [[ -n $WAYLAND_DISPLAY ]] && (( $+commands[wl-copy] )) && b+=(wl-copy)
     [[ -n $DISPLAY ]] && (( $+commands[xclip] )) && b+=(xclip)
     [[ -n $DISPLAY ]] && (( $+commands[xsel] )) && b+=(xsel)
-    (( $+commands[pbcopy] )) && b+=(pbcopy)
     [[ -n $TMUX ]] && (( $+commands[tmux] )) && b+=(tmux)
     [[ -w /dev/tty ]] && (( $+commands[base64] )) &&
         [[ $TERM == (xterm-kitty|foot*|alacritty|wezterm|xterm-ghostty) ||
-           $TERM_PROGRAM == (iTerm.app|WezTerm|ghostty) ]] && b+=(osc52)
+           $TERM_PROGRAM == (WezTerm|ghostty) || -n $WT_SESSION ]] && b+=(osc52)
     print -r -- $b
 }
 _clipboard_pipe() {
@@ -131,7 +130,6 @@ _cutbuffer_to_clipboard() {
             wl-copy) _clipboard_pipe "$data" wl-copy && return 0 ;;
             xclip)   _clipboard_pipe "$data" xclip -selection clipboard && return 0 ;;
             xsel)    _clipboard_pipe "$data" xsel --clipboard --input && return 0 ;;
-            pbcopy)  _clipboard_pipe "$data" pbcopy && return 0 ;;
             tmux)    _clipboard_pipe "$data" tmux load-buffer -w - && return 0 ;;
             osc52)
                 enc=$(print -rn -- "$data" | base64 | tr -d '\n') || continue

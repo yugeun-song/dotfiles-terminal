@@ -45,6 +45,19 @@ distro_family() {
     done
 }
 
+# True on the Windows Subsystem for Linux, whose terminal, fonts and kernel are
+# not the distribution's. A container on it is not: it shows the same kernel.
+# DOTFILES_KERNEL_RELEASE names a stand-in for the kernel's release in the tests.
+in_wsl() {
+    local release=""
+    if [[ -n ${DOTFILES_KERNEL_RELEASE:-} ]]; then
+        read -r release <"$DOTFILES_KERNEL_RELEASE" || :
+    elif [[ ! -e /.dockerenv && ! -e /run/.containerenv ]]; then
+        read -r release </proc/sys/kernel/osrelease || :
+    fi
+    [[ ${release,,} == *microsoft* ]]
+}
+
 # True where the system is an image: a package manager is there, but what it
 # installs is refused or gone after the next update (Fedora Atomic, openSUSE
 # MicroOS, SteamOS).

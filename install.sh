@@ -1,18 +1,20 @@
 #!/usr/bin/env bash
 #
-# Installs the terminal configuration into $HOME.
+# Installs the terminal configuration into $HOME, or updates it there: it first
+# brings this checkout up to its upstream, then places what is new.
 #
-#   ./install.sh           install
-#   ./install.sh --check   report what is behind or conflicting; writes nothing
-#   ./install.sh --force   overwrite conflicts without asking
+#   ./install.sh             install or update
+#   ./install.sh --offline   the same with this checkout as it is
+#   ./install.sh --check     report what is behind or conflicting; writes nothing
+#   ./install.sh --force     overwrite conflicts without asking
 #
-# Exit status: 0 everything applied and current; 1 stopped, or applied with a
-# step left undone (named in the summary); 2 usage.
+# Exit status: 0 everything applied and current; 1 stopped, or a step failed or
+# is left to the user (named in the report); 2 usage.
 #
 # Premise: a distribution this script recognises (Arch is the one tested;
 # Debian/Ubuntu, Fedora/RHEL, openSUSE, Void, Gentoo and Alpine are known by
 # their package managers), GNU coreutils, zsh with Oh My Zsh, powerlevel10k
-# and its two plugins (./bootstrap.sh), kitty, nvim and git. When one is
+# and its two plugins (./bootstrap.sh), kitty (not in WSL), nvim and git. When one is
 # missing, or the session would read these files from somewhere else, nothing
 # is written: a half-applied shell setup is worse than none.
 #
@@ -30,19 +32,23 @@ umask 022
 
 usage() {
     cat <<'EOF'
-usage: ./install.sh [--check | --force]
-  (none)    install, asking before overwriting anything this repository did not install
-  --check   report what is behind or conflicting; writes nothing, exit 1 if anything is
-  --force   overwrite conflicts without asking
+usage: ./install.sh [--check | --force] [--offline]
+  (none)      install or update, asking before overwriting anything this repository did not install
+  --offline   install this checkout as it is, without asking its upstream for newer commits
+  --check     report what is behind or conflicting; writes nothing, exit 1 if anything is
+  --force     overwrite conflicts without asking
 EOF
 }
 
 MODE=install
 FORCE=0
+OFFLINE=0
+ARGUMENTS=("$@")
 for arg in "$@"; do
     case $arg in
         --check) MODE=check ;;
         --force) FORCE=1 ;;
+        --offline) OFFLINE=1 ;;
         -h | --help)
             usage
             exit 0
@@ -58,6 +64,10 @@ if [[ $MODE == check ]] && ((FORCE)); then
     exit 2
 fi
 
+if [[ $(uname -s) != Linux ]]; then
+    echo "install: this is for Linux only; on Windows, run it inside WSL; nothing was written" >&2
+    exit 1
+fi
 if [[ ${HOME:-} != /* || ! -d ${HOME:-} ]]; then
     echo "install: HOME is not an existing absolute directory; nothing was written" >&2
     exit 1
@@ -66,6 +76,8 @@ fi
 SRC=$(cd -- "$(dirname -- "$(readlink -f -- "$0")")" && pwd)
 # shellcheck source=distro.sh
 . "$SRC/distro.sh"
+# shellcheck source=report.sh
+. "$SRC/report.sh"
 STAMP=$(date +%Y%m%d-%H%M%S)
 ROOT_EL=${DOTFILES_ROOT_EL:-/usr/local/bin/el}
 
@@ -82,14 +94,6 @@ MANIFEST_FILE=$STATE/installed
 OMZ=$HOME/.oh-my-zsh
 OMZ_CUSTOM=${ZSH_CUSTOM:-$OMZ/custom}
 
-# Colour only for a terminal, and never when NO_COLOR asks for none. The
-# glyphs (a check, a cross, tree lines) stay either way: they carry meaning.
-if [[ -t 1 && -z ${NO_COLOR:-} ]]; then
-    RED=$'\e[31m' GREEN=$'\e[32m' YELLOW=$'\e[33m' CYAN=$'\e[36m' BOLD=$'\e[1m' DIM=$'\e[2m' RESET=$'\e[0m'
-else
-    RED='' GREEN='' YELLOW='' CYAN='' BOLD='' DIM='' RESET=''
-fi
-
 HAVE_GIT=0
 IN_GIT=0
 if command -v git >/dev/null 2>&1; then
@@ -103,12 +107,15 @@ declare -A MANIFEST=()
 MANIFEST_DIRTY=0
 INSTALLED=0 UNCHANGED=0 REMOVED=0 FORCED=0
 DRIFT=0
-PROBLEMS=() UNDONE=() NOTES=()
+PROBLEMS=() BROKEN=() UNDONE=() NOTES=()
 STEP=0
 FINISHING=0
 NO_PWNDBG=0
 WORK=""
 FAMILY="" PRETTY=""
+DISTRO=$(os_release_field ID "$(os_release_file)" 2>/dev/null) || DISTRO=""
+WSL=0
+if in_wsl; then WSL=1; fi
 CONFLICTED=0
 
 # ---- output --------------------------------------------------------------
@@ -118,49 +125,90 @@ tilde() {
     if [[ $1 == "$HOME" || $1 == "$HOME"/* ]]; then printf '~%s' "${1#"$HOME"}"; else printf '%s' "$1"; fi
 }
 
-# Each step is a tree: its label once there is something to say, one branch
-# per change, and a last branch with the count. A step with nothing to say is
-# one dim line.
-GROUP_LABEL="" GROUP_SHOWN=0 GROUP_WROTE=0 GROUP_SAME=0 GROUP_TODO=0
+# Each group of steps ends in one line with its status and its count, then a line
+# for each thing it did or found. They are kept until then, because the status
+# comes first.
+GROUP_LABEL="" GROUP_LINES=() GROUP_WROTE=0 GROUP_SAME=0 GROUP_TODO=0 GROUP_BROKEN=0 GROUP_UNSURE=0
 group_open() {
-    GROUP_LABEL=$1 GROUP_SHOWN=0 GROUP_WROTE=0 GROUP_SAME=0 GROUP_TODO=0
+    GROUP_LABEL=$1 GROUP_LINES=() GROUP_WROTE=0 GROUP_SAME=0 GROUP_TODO=0 GROUP_BROKEN=0 GROUP_UNSURE=0
 }
-group_label() {
-    ((GROUP_SHOWN)) && return 0
-    printf '%s%s%s\n' "$BOLD" "$GROUP_LABEL" "$RESET"
-    GROUP_SHOWN=1
+say() { GROUP_LINES+=("$1"); }
+wrote() {
+    INSTALLED=$((INSTALLED + 1))
+    GROUP_WROTE=$((GROUP_WROTE + 1))
+    say "$GREEN+$RESET $1"
 }
-branch() {
-    group_label
-    printf '%s├──%s %s\n' "$DIM" "$RESET" "$1"
+same() {
+    UNCHANGED=$((UNCHANGED + 1))
+    GROUP_SAME=$((GROUP_SAME + 1))
+}
+# Done as far as this script dares; the user should look at it.
+unsure() {
+    GROUP_UNSURE=$((GROUP_UNSURE + 1))
+    look "$1"
+}
+look() { say "$YELLOW! $1$RESET"; }
+# $1 is a step this run could not do. The rest goes on, and the run fails.
+broken() {
+    BROKEN+=("$1")
+    GROUP_BROKEN=$((GROUP_BROKEN + 1))
+    say "$RED✗ $1$RESET"
 }
 group_close() {
     local tally
     if [[ $MODE == check ]]; then
-        if ((GROUP_TODO)); then tally="$GROUP_TODO to apply"; else tally=current; fi
-    elif ((GROUP_WROTE)); then
-        tally="$GROUP_WROTE written, $GROUP_SAME unchanged"
+        tally=current
+        ((GROUP_TODO)) && tally="$GROUP_TODO to apply"
     else
         tally="$GROUP_SAME unchanged"
+        ((GROUP_WROTE)) && tally="$GROUP_WROTE written, $tally"
     fi
-    if ((GROUP_SHOWN)); then
-        printf '%s└── %s%s\n' "$DIM" "$tally" "$RESET"
+    if ((GROUP_BROKEN)); then
+        failed "$GROUP_LABEL" "$GROUP_BROKEN not done, $tally"
+        details "${GROUP_LINES[@]}" >&2
+        GROUP_LABEL=""
+        return 0
+    elif ((GROUP_TODO)); then
+        todo "$GROUP_LABEL" "$tally"
+    elif ((GROUP_UNSURE)); then
+        warn "$GROUP_LABEL" "$tally, $GROUP_UNSURE to look at"
     else
-        printf '%s%s  %s%s\n' "$DIM" "$GROUP_LABEL" "$tally" "$RESET"
+        ok "$GROUP_LABEL" "$tally"
     fi
+    details "${GROUP_LINES[@]}"
+    GROUP_LABEL=""
 }
-# A plain list as a tree under a heading already printed.
-tree_lines() {
-    local colour=$1 i n
-    shift
-    n=$#
-    for ((i = 1; i <= n; i++)); do
-        if ((i < n)); then
-            printf '%s├──%s %s%s%s\n' "$DIM" "$RESET" "$colour" "${!i}" "$RESET"
-        else
-            printf '%s└──%s %s%s%s\n' "$DIM" "$RESET" "$colour" "${!i}" "$RESET"
-        fi
-    done
+
+# ---- update --------------------------------------------------------------
+
+# Fast-forwards this checkout, and starts over as its newer version. Changes or
+# commits made here are never touched: then this version is what gets installed.
+update_checkout() {
+    local behind before said
+    ((IN_GIT && ! OFFLINE)) && [[ $MODE == install && -z ${DOTFILES_UPDATED:-} ]] || return 0
+    git -C "$SRC" rev-parse --verify --quiet '@{upstream}' >/dev/null || return 0
+    if [[ -n $(git -C "$SRC" status --porcelain 2>/dev/null) ]]; then
+        info repository "not updated, because it has changes of its own; they are installed"
+        return 0
+    fi
+    working "asking for a newer version"
+    # Never a question here: a key that needs a passphrase counts as unreachable.
+    if ! said=$(GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="ssh -o BatchMode=yes" \
+        timeout 30 git -C "$SRC" fetch --quiet 2>&1); then
+        warn repository "its upstream did not answer, so it may be behind; this version is installed"
+        details "${said##*$'\n'}"
+        return 0
+    fi
+    before=$(git -C "$SRC" rev-parse --short HEAD)
+    behind=$(git -C "$SRC" rev-list --count 'HEAD..@{upstream}')
+    if ((behind == 0)); then
+        ok repository "up to date at $before"
+    elif git -C "$SRC" merge --ff-only --quiet '@{upstream}' >/dev/null 2>&1; then
+        ok repository "updated by $behind commits, $before to $(git -C "$SRC" rev-parse --short HEAD)"
+        DOTFILES_UPDATED=1 exec bash "$SRC/install.sh" "${ARGUMENTS[@]}"
+    else
+        warn repository "$behind commits behind, with commits of its own; this version is installed"
+    fi
 }
 
 # ---- premise -------------------------------------------------------------
@@ -207,6 +255,8 @@ check_premise() {
         "cmp:diffutils:comparing files" "find:findutils:listing files" "awk:gawk:reading them" \
         "flock:util-linux:keeping a second install out"; do
         IFS=: read -r f package _ <<<"$tool"
+        # Windows Terminal, or any other, shows a shell in WSL.
+        if [[ $f == kitty ]] && ((WSL)); then continue; fi
         if ! command -v "$f" >/dev/null 2>&1; then
             PROBLEMS+=("$f is not installed (${tool##*:}); install it: $(install_hint "$package")")
         fi
@@ -269,12 +319,14 @@ check_premise() {
 # elsewhere, kitty --version (0.32) its configuration directory, and --check
 # promises to write nothing.
 premise_line() {
-    local line="premise: $PRETTY ($FAMILY family)" tool v
+    local line="$PRETTY ($FAMILY family)" tool v
+    if ((WSL)); then line+=" in WSL"; fi
     for tool in zsh kitty nvim git; do
+        command -v "$tool" >/dev/null 2>&1 || continue
         v=$(NVIM_LOG_FILE=/dev/null KITTY_CONFIG_DIRECTORY=/dev/null version_of "$tool" --version)
         line+=", $tool${v:+ $v}"
     done
-    printf '%s✓%s %s\n' "$GREEN" "$RESET" "$line"
+    ok premise "$line"
 }
 
 # ---- ownership -----------------------------------------------------------
@@ -285,7 +337,7 @@ blob_of() {
 
 load_manifest() {
     local blob path
-    [[ -r $MANIFEST_FILE ]] || return 0
+    [[ -f $MANIFEST_FILE && -r $MANIFEST_FILE ]] || return 0
     while IFS=$'\t' read -r blob path; do
         if [[ -n $blob && -n $path ]]; then MANIFEST[$path]=$blob; fi
     done <"$MANIFEST_FILE"
@@ -300,7 +352,7 @@ save_manifest() {
         for path in "${!MANIFEST[@]}"; do
             if [[ -n ${MANIFEST[$path]} ]]; then printf '%s\t%s\n' "${MANIFEST[$path]}" "$path"; fi
         done | LC_ALL=C sort -t $'\t' -k2
-    } >"$tmp" && mv -f -- "$tmp" "$MANIFEST_FILE"
+    } >"$tmp" && mv -fT -- "$tmp" "$MANIFEST_FILE"
 }
 
 remember() {
@@ -350,7 +402,7 @@ show_diff() {
 ask() {
     local verb=$1 target=$2 answer
     if ! { exec 3<>/dev/tty; } 2>/dev/null; then
-        printf '%sinstall: no terminal to ask on; rerun in a terminal to choose, or with --force%s\n' "$YELLOW" "$RESET" >&2
+        details "${YELLOW}no terminal to ask on; rerun in a terminal to choose, or with --force$RESET" >&2
         return 1
     fi
     while :; do
@@ -380,7 +432,7 @@ ask() {
 
 # $1 Overwrite or Remove, $2 target, $3 label of the repository side, $4 its
 # content (/dev/null for a removal). Returns to go ahead; stops on a no.
-# Whatever goes ahead is marked, so its branch says it came after a conflict.
+# Whatever goes ahead is marked, so its line says it came after a conflict.
 conflict() {
     local verb=$1 target=$2
     CONFLICTED=1
@@ -388,8 +440,7 @@ conflict() {
         FORCED=$((FORCED + 1))
         return 0
     fi
-    group_label
-    printf '\n%s✗ conflict%s  %s: not what this repository installed\n' "$BOLD$RED" "$RESET" "$(tilde "$target")"
+    todo conflict "$(tilde "$target"): not what this repository installed"
     show_diff "$target" "$4" "$(tilde "$target") (installed)" "$3"
     if ask "$verb" "$target"; then
         FORCED=$((FORCED + 1))
@@ -400,7 +451,7 @@ conflict() {
 
 # ---- writes --------------------------------------------------------------
 
-# $3 is the branch's name for the file.
+# $3 is the file's name in the report.
 write_file() {
     local src=$1 dst=$2 name=$3 dir tmp
     dir=$(dirname -- "$dst")
@@ -420,12 +471,10 @@ write_file() {
         stop "could not replace $(tilde "$dst")"
     fi
     remember "$dst"
-    INSTALLED=$((INSTALLED + 1))
-    GROUP_WROTE=$((GROUP_WROTE + 1))
     if ((CONFLICTED)); then
-        branch "${YELLOW}overwritten after a conflict: $name$RESET"
+        wrote "$name ${YELLOW}(overwritten after a conflict)$RESET"
     else
-        branch "$GREEN✓$RESET $name"
+        wrote "$name"
     fi
     CONFLICTED=0
 }
@@ -439,9 +488,9 @@ remove_file() {
     fi
     REMOVED=$((REMOVED + 1))
     if ((CONFLICTED)); then
-        branch "${YELLOW}removed after a conflict: $name$RESET"
+        say "$RED-$RESET $name ${YELLOW}(removed after a conflict)$RESET"
     else
-        branch "$GREEN✓$RESET removed $name"
+        say "$RED-$RESET $name"
     fi
     CONFLICTED=0
 }
@@ -459,7 +508,7 @@ retire_file() {
         return 0
     fi
     if [[ $MODE == check ]]; then
-        todo "${YELLOW}stale $name ($rel took its place)$RESET"
+        pending "stale $name ($rel took its place)"
         return 0
     fi
     remove_file "$dst" "$name"
@@ -471,10 +520,10 @@ old_link() {
     [[ -L $1 && $(readlink -f -- "$1" 2>/dev/null) == "$SRC"/* ]]
 }
 
-todo() {
+pending() {
     GROUP_TODO=$((GROUP_TODO + 1))
     DRIFT=1
-    branch "$1"
+    look "$1"
 }
 
 # ---- steps ---------------------------------------------------------------
@@ -488,24 +537,23 @@ mirror_file() {
     if [[ -e $dst ]] && ! old_link "$dst" && cmp -s -- "$src" "$dst"; then
         if [[ -f $dst && ! -L $dst && -n $(find "$dst" -maxdepth 0 -perm /022 2>/dev/null) ]]; then
             if [[ $MODE == check ]]; then
-                todo "${YELLOW}writable by others: $name$RESET"
+                pending "writable by others: $name"
                 return 0
             fi
             chmod go-w -- "$dst" || stop "could not change the mode of $(tilde "$dst")"
-            branch "$GREEN✓$RESET $name is no longer writable by others"
+            say "$GREEN+$RESET $name is no longer writable by others"
         fi
         if [[ $MODE == install ]]; then remember "$dst"; fi
-        UNCHANGED=$((UNCHANGED + 1))
-        GROUP_SAME=$((GROUP_SAME + 1))
+        same
         return 0
     fi
     if [[ $MODE == check ]]; then
         if [[ ! -e $dst && ! -L $dst ]]; then
-            todo "${YELLOW}missing $name$RESET"
+            pending "missing $name"
         elif old_link "$dst" || ours "$dst" "$src"; then
-            todo "${YELLOW}behind $name$RESET"
+            pending "behind $name"
         else
-            todo "$RED✗ conflict $name$RESET"
+            pending "conflict: $name"
         fi
         return 0
     fi
@@ -535,7 +583,7 @@ mirror_dir() {
     [[ -d $src ]] || stop "the source $rel is missing from the checkout"
     if old_link "$dst"; then
         if [[ $MODE == check ]]; then
-            todo "${YELLOW}behind $(tilde "$dst") (still a link from an older install)$RESET"
+            pending "behind $(tilde "$dst") (still a link from an older install)"
             return 0
         fi
         rm -f -- "$dst" || stop "could not remove the old link $(tilde "$dst")"
@@ -553,14 +601,14 @@ mirror_dir() {
         t=$dst/$r
         [[ -e $src/$r ]] && continue
         if [[ -z ${known[$r]:-} && -z ${MANIFEST[$t]:-} ]]; then
-            branch "${YELLOW}left $r: not from this repository$RESET"
+            look "left $r: not from this repository"
             continue
         fi
         if [[ $MODE == check ]]; then
             if ours "$t"; then
-                todo "${YELLOW}stale $r$RESET"
+                pending "stale $r"
             else
-                todo "$RED✗ conflict $r (gone from the repository and changed since)$RESET"
+                pending "conflict: $r (gone from the repository and changed since)"
             fi
             continue
         fi
@@ -578,7 +626,7 @@ seed_file() {
     name=$(tilde "$dst")
     if old_link "$dst"; then
         if [[ $MODE == check ]]; then
-            todo "${YELLOW}behind $name (still a link from an older install)$RESET"
+            pending "behind $name (still a link from an older install)"
             return 0
         fi
         rm -f -- "$dst" || stop "could not remove the old link $name"
@@ -587,12 +635,11 @@ seed_file() {
         if ! cmp -s -- "$src" "$dst"; then
             NOTES+=("$name differs from $rel and is left alone; copy it back into $rel to keep the change")
         fi
-        UNCHANGED=$((UNCHANGED + 1))
-        GROUP_SAME=$((GROUP_SAME + 1))
+        same
         return 0
     fi
     if [[ $MODE == check ]]; then
-        todo "${YELLOW}missing $name (seeded once)$RESET"
+        pending "missing $name (seeded once)"
         return 0
     fi
     write_file "$src" "$dst" "$name"
@@ -605,28 +652,28 @@ settings_file() {
     name=$(tilde "$dst")
     out=$(python3 "$SRC/settings.py" --check "$SRC/$rel" "$dst" 2>&1) || status=$?
     if ((status)); then
-        ((status == 3)) && out="Python's tomlkit is not installed"
-        NOTES+=("the settings of $rel were not added to $name: ${out##*$'\n'}")
+        if ((status == 3)); then
+            unsure "$name lacks the settings of $rel, because Python's tomlkit is not installed"
+        else
+            broken "the settings of $rel are not in $name: ${out##*$'\n'}"
+        fi
         return 0
     fi
     kept=$(sed -n 's/^~ //p' <<<"$out")
     if [[ -n $kept ]]; then NOTES+=("$name keeps its own value of: ${kept//$'\n'/, }"); fi
     added=$(grep -c '^+ ' <<<"$out" || :)
     if ((added == 0)); then
-        UNCHANGED=$((UNCHANGED + 1))
-        GROUP_SAME=$((GROUP_SAME + 1))
+        same
         return 0
     fi
     if [[ $MODE == check ]]; then
-        todo "${YELLOW}missing $added settings in $name$RESET"
+        pending "missing $added settings in $name"
         return 0
     fi
     if [[ -f $dst ]]; then cp -p -- "$dst" "$dst.bak-$STAMP" || stop "could not back up $name"; fi
     python3 "$SRC/settings.py" "$SRC/$rel" "$dst" >/dev/null || stop "could not write $name"
-    INSTALLED=$((INSTALLED + 1))
-    GROUP_WROTE=$((GROUP_WROTE + 1))
-    branch "$GREEN✓$RESET $added settings added to $name"
-    if [[ -f $dst.bak-$STAMP ]]; then branch "${DIM}the previous file is $(tilde "$dst.bak-$STAMP")$RESET"; fi
+    wrote "$added settings added to $name"
+    if [[ -f $dst.bak-$STAMP ]]; then say "  ${DIM}the previous file is $(tilde "$dst.bak-$STAMP")$RESET"; fi
 }
 
 # A checkout without the executable bit (core.fileMode=false, an archive)
@@ -634,11 +681,11 @@ settings_file() {
 ensure_executable() {
     [[ -x $1 ]] && return 0
     if [[ $MODE == check ]]; then
-        todo "${YELLOW}behind $(tilde "$1") (not executable)$RESET"
+        pending "behind $(tilde "$1") (not executable)"
         return 0
     fi
     chmod 755 -- "$1" || stop "could not make $(tilde "$1") executable"
-    branch "$GREEN✓$RESET made $(tilde "$1") executable"
+    say "$GREEN+$RESET made $(tilde "$1") executable"
 }
 
 # gdb reads exactly one user init file, so gdb is asked which. The block at
@@ -699,14 +746,14 @@ gdb_presets() {
     fi
     if [[ -f $init ]]; then
         if [[ $(grep -cxF -- "$begin" "$init" || :) != "$(grep -cxF -- "$end" "$init" || :)" ]]; then
-            NOTES+=("$(tilde "$init") has an unpaired gdb presets marker, so it was left alone")
+            unsure "$(tilde "$init") has an unpaired gdb presets marker, so it was left alone"
             return 0
         fi
         if grep -qE -- "$dbg_begin" "$init"; then
             if grep -qE -- "$dbg_end" "$init"; then
                 dbg_ok=1
             else
-                NOTES+=("$(tilde "$init") has a debug-max block without its end marker; that block stays")
+                unsure "$(tilde "$init") has a debug-max block without its end marker; that block stays"
             fi
         fi
         raw=$(awk -v mode=find -v pw_line="$pw_line" "$GDB_SCAN" "$init" || :)
@@ -732,7 +779,7 @@ gdb_presets() {
     # rebuilt); only the two defaults are dropped when absent.
     if [[ -z $pwndbg && ${#candidates[@]} -gt 2 ]]; then pwndbg=${candidates[0]}; fi
     if [[ $pwndbg == *[\"\\]* ]]; then
-        NOTES+=("pwndbg's path $pwndbg has a quote or backslash, so it is not recorded and gdb runs without pwndbg")
+        unsure "pwndbg's path $pwndbg has a quote or backslash, so it is not recorded and gdb runs without pwndbg"
         pwndbg=""
     fi
     if [[ -z $pwndbg ]]; then NO_PWNDBG=1; fi
@@ -740,7 +787,7 @@ gdb_presets() {
     if [[ -n $pwndbg ]]; then block+="python gdb_presets_pwndbg_source = \"$pwndbg\""$'\n'; fi
     block+="source $CONFIG/gdb/presets.py"$'\n'$end
     if [[ -L $init ]]; then
-        NOTES+=("$(tilde "$init") is a symlink and was left alone; put this block at its top by hand: ${block//$'\n'/ | }")
+        unsure "$(tilde "$init") is a symlink and was left alone; put this block at its top by hand: ${block//$'\n'/ | }"
         return 0
     fi
     new=$WORK/gdbinit
@@ -753,18 +800,17 @@ gdb_presets() {
         fi
     } >"$new"
     if ((status == 3)); then
-        NOTES+=("$(tilde "$init") has a gdb presets or debug-max marker out of order or unclosed, so it was left alone")
+        unsure "$(tilde "$init") has a gdb presets or debug-max marker out of order or unclosed, so it was left alone"
         return 0
     elif ((status)); then
         stop "could not read $(tilde "$init")"
     fi
     if [[ -f $init ]] && cmp -s -- "$new" "$init"; then
-        UNCHANGED=$((UNCHANGED + 1))
-        GROUP_SAME=$((GROUP_SAME + 1))
+        same
         return 0
     fi
     if [[ $MODE == check ]]; then
-        todo "${YELLOW}behind the presets block in $(tilde "$init")$RESET"
+        pending "behind the presets block in $(tilde "$init")"
         return 0
     fi
     mkdir -p -- "$(dirname -- "$init")" || stop "could not create the directory of $(tilde "$init")"
@@ -775,12 +821,10 @@ gdb_presets() {
         cp -p -- "$init" "$init.bak-$STAMP" || stop "could not back up $(tilde "$init")"
     fi
     mv -fT -- "$tmp" "$init" || stop "could not replace $(tilde "$init")"
-    INSTALLED=$((INSTALLED + 1))
-    GROUP_WROTE=$((GROUP_WROTE + 1))
-    branch "$GREEN✓$RESET presets block in $(tilde "$init")${pwndbg:+, pwndbg at $(tilde "$pwndbg")}"
-    if [[ -f $init.bak-$STAMP ]]; then branch "${DIM}the previous file is $(tilde "$init.bak-$STAMP")$RESET"; fi
-    if ((moved)); then branch "${DIM}its own pwndbg source line moved into the block$RESET"; fi
-    if ((dbg_ok)); then branch "${DIM}the inline debug-max block dropped; it is $(tilde "$CONFIG/gdb/debug-max.gdb") now$RESET"; fi
+    wrote "presets block in $(tilde "$init")${pwndbg:+, pwndbg at $(tilde "$pwndbg")}"
+    if [[ -f $init.bak-$STAMP ]]; then say "  ${DIM}the previous file is $(tilde "$init.bak-$STAMP")$RESET"; fi
+    if ((moved)); then say "  ${DIM}its own pwndbg source line moved into the block$RESET"; fi
+    if ((dbg_ok)); then say "  ${DIM}the inline debug-max block dropped; it is $(tilde "$CONFIG/gdb/debug-max.gdb") now$RESET"; fi
 }
 
 # Included, not linked, so ~/.gitconfig keeps the identity and its own
@@ -791,18 +835,15 @@ git_include() {
     local included
     included=$(git config --global --get-all include.path 2>/dev/null || :)
     if grep -qxF -- "$include" <<<"$included"; then
-        UNCHANGED=$((UNCHANGED + 1))
-        GROUP_SAME=$((GROUP_SAME + 1))
+        same
         return 0
     fi
     if [[ $MODE == check ]]; then
-        todo "${YELLOW}missing the include of $(tilde "$include") in the global git config$RESET"
+        pending "missing the include of $(tilde "$include") in the global git config"
         return 0
     fi
     git config --global --add include.path "$include" || stop "could not add $(tilde "$include") to the global git config"
-    INSTALLED=$((INSTALLED + 1))
-    GROUP_WROTE=$((GROUP_WROTE + 1))
-    branch "$GREEN✓$RESET included $(tilde "$include") from the global git config"
+    wrote "included $(tilde "$include") from the global git config"
 }
 
 # irb's completion dialog, its show_doc and ri all read ri data. rdoc writes
@@ -814,25 +855,22 @@ irb_docs() {
     [[ -d $store ]] || store=$(xdg_dir XDG_DATA_HOME "$HOME/.local/share")/rdoc
     blob=$(blob_of "$SRC/irb/irbrc") || return 0
     if [[ -f $store/IrbHelpers/cdesc-IrbHelpers.ri && -r $stamp && $(<"$stamp") == "$blob" ]]; then
-        UNCHANGED=$((UNCHANGED + 1))
-        GROUP_SAME=$((GROUP_SAME + 1))
+        same
         return 0
     fi
     if [[ $MODE == check ]]; then
-        todo "${YELLOW}behind the irb helpers' documentation in $(tilde "$store")$RESET"
+        pending "behind the irb helpers' documentation in $(tilde "$store")"
         return 0
     fi
     # rdoc takes a file for Ruby by its extension.
     mkdir -p -- "$WORK/irb" || stop "could not create $WORK/irb"
     cp -- "$SRC/irb/irbrc" "$WORK/irb/irbrc.rb" || stop "could not copy irb/irbrc"
     if ! (cd -- "$WORK/irb" && RDOCOPT='' rdoc --ri --quiet --force-update irbrc.rb) >/dev/null 2>&1; then
-        NOTES+=("rdoc could not write the irb helpers' documentation into $(tilde "$store"), so irb shows none for them")
+        broken "rdoc could not write the irb helpers' documentation into $(tilde "$store")"
         return 0
     fi
     printf '%s\n' "$blob" >"$stamp" || stop "could not write $(tilde "$stamp")"
-    INSTALLED=$((INSTALLED + 1))
-    GROUP_WROTE=$((GROUP_WROTE + 1))
-    branch "$GREEN✓$RESET the irb helpers' documentation in $(tilde "$store")"
+    wrote "the irb helpers' documentation in $(tilde "$store")"
 }
 
 # sudo looks for commands only in its secure_path, so `sudo el` needs a
@@ -843,31 +881,39 @@ el_root_copy() {
     if [[ -e $ROOT_EL ]]; then why="differs from bin/el"; fi
     UNDONE+=("sudo el: $ROOT_EL $why; run: sudo install -m 0755 -o root -g root '$SRC/bin/el' $ROOT_EL")
     if [[ $MODE == check ]]; then DRIFT=1; fi
+    todo "sudo el" "$ROOT_EL $why, and only you can put it there:"
+    details "sudo install -m 0755 -o root -g root '$SRC/bin/el' $ROOT_EL"
 }
 
 # Each tool below powers one feature, and each feature does without it.
 doctor() {
     local tool families
     local -a missing=()
-    for tool in "eza:el" "fzf:Ctrl-R and Ctrl-T in zsh" "tmux:tmux.conf" "wl-copy:tmux and zsh vi-mode yanks" \
+    for tool in "eza:el" "fzf:Ctrl-R and Ctrl-T in zsh" "tmux:tmux.conf" \
         "gdb:the gdb presets" "node:the node REPL helpers" "iex:the IEx helpers" "irb:the irb helpers" \
         "luajit:the LuaJIT REPL helpers" \
-        "fastfetch:fastfetch/config.jsonc" "yazi:yazi/theme.toml" "gh:git credentials for GitHub" \
+        "yazi:yazi/theme.toml" "gh:git credentials for GitHub" \
         "jq:the status lines of the AI tools"; do
         command -v "${tool%%:*}" >/dev/null 2>&1 || missing+=("${tool%%:*} (${tool#*:})")
     done
     if ((NO_PWNDBG)); then missing+=("pwndbg in ~/pwndbg or /usr/share/pwndbg (gdb runs plain)"); fi
-    if command -v fc-list >/dev/null 2>&1; then
+    # In WSL the terminal takes yanks itself, and its fonts are Windows'.
+    if ((WSL)); then
+        info fonts "install CaskaydiaCove Nerd Font in Windows and choose it in the terminal, or the icons show as boxes"
+    elif ! command -v wl-copy >/dev/null 2>&1; then
+        missing+=("wl-copy (tmux and zsh vi-mode yanks)")
+    fi
+    if ((! WSL)) && command -v fc-list >/dev/null 2>&1; then
         families=$(fc-list : family 2>/dev/null || :)
         for tool in "CaskaydiaCove Nerd Font Mono" "Pretendard"; do
             grep -qiF -- "$tool" <<<"$families" || missing+=("font $tool (kitty)")
         done
     fi
     if ((${#missing[@]} == 0)); then
-        printf '%s✓%s doctor: every optional tool is present\n' "$GREEN" "$RESET"
+        ok doctor "every optional tool is present"
     else
-        printf '%sdoctor: missing%s\n' "$YELLOW" "$RESET"
-        tree_lines "$YELLOW" "${missing[@]}"
+        skip doctor "${#missing[@]} optional tools are missing; each feature does without its tool"
+        details "${missing[@]}"
     fi
 }
 
@@ -886,8 +932,9 @@ step() {
 # one not installed yet.
 step dir zsh/config "$CONFIG/zsh"
 step dir shell "$CONFIG/shell"
-step dir kitty "$CONFIG/kitty"
-step dir fastfetch "$CONFIG/fastfetch"
+if ((! WSL)) || command -v kitty >/dev/null 2>&1; then step dir kitty "$CONFIG/kitty"; fi
+# It paints the logo in Arch's blue; elsewhere fastfetch's own output is right.
+if [[ $DISTRO == arch ]]; then step dir fastfetch "$CONFIG/fastfetch"; fi
 step dir yazi "$CONFIG/yazi"
 step file node/repl.js "$CONFIG/node/repl.js"
 # NODE_OPTIONS reaches every node, scripts included; repl.js defines nothing
@@ -924,7 +971,7 @@ step git git/gitconfig "the global git include"
 step ri irb/irbrc "the irb helpers' documentation"
 step el bin/el "the root copy of el in $ROOT_EL"
 
-# The group a step's branches go under: its own directory, "home files" for
+# The group a step is reported in: its own directory, "home files" for
 # the single files, "AI tool settings" for the merged ones, "gdb, git and irb"
 # for the three managed entries.
 group_of() {
@@ -957,48 +1004,62 @@ run_step() {
 }
 
 finish() {
-    local code=$1 i
+    local code=$1 i count
     local -a rest=()
     FINISHING=1
     trap - ERR INT TERM
-    if [[ $MODE == install ]]; then
-        save_manifest || echo "install: could not record what was installed in $(tilde "$MANIFEST_FILE")" >&2
+    if [[ $MODE == install ]] && ! save_manifest; then
+        BROKEN+=("what was installed is not recorded in $(tilde "$MANIFEST_FILE")")
+        failed record "${BROKEN[-1]}"
     fi
+    for i in "${NOTES[@]}"; do info note "$i"; done
+    if ((STEP >= ${#STEP_KIND[@]})); then doctor; fi
+    if [[ -n $WORK ]]; then rm -rf -- "$WORK"; fi
+
     echo
-    if [[ $MODE == install ]] && ((code != 0 && STEP < ${#STEP_KIND[@]})); then
+    count="$INSTALLED written, $UNCHANGED unchanged"
+    ((REMOVED)) && count+=", $REMOVED removed"
+    if [[ $MODE == check ]]; then
+        if ((${#BROKEN[@]})); then
+            failed check "${#BROKEN[@]} could not be checked"
+            exit 1
+        elif ((DRIFT || ${#PROBLEMS[@]})); then
+            todo check "run ./install.sh to apply"
+            exit 1
+        fi
+        ok check "everything installed is current"
+        exit "$code"
+    fi
+    if ((code != 0 && STEP < ${#STEP_KIND[@]})); then
         for ((i = STEP; i < ${#STEP_KIND[@]}; i++)); do
             case ${STEP_KIND[i]} in
                 dir | file | exe | seed | settings | gone) rest+=("$(tilde "${STEP_DST[i]}")") ;;
                 *) rest+=("${STEP_DST[i]}") ;;
             esac
         done
-        printf '%snot done (%s written before the stop):%s\n' "$DIM" "$INSTALLED" "$RESET"
-        tree_lines "$DIM" "${rest[@]}"
+        failed install "$INSTALLED written before the stop; not done:"
+        details "${rest[@]}" >&2
+    elif ((${#BROKEN[@]})); then
+        code=1
+        failed install "${#BROKEN[@]} not done ($count)"
+        details "${BROKEN[@]}" "${UNDONE[@]}" >&2
     elif ((${#UNDONE[@]})); then
-        printf '%sleft undone%s %s(%s written)%s\n' "$BOLD$YELLOW" "$RESET" "$DIM" "$INSTALLED" "$RESET"
-        tree_lines "$YELLOW" "${UNDONE[@]}"
-        ((code)) || code=1
-    elif [[ $MODE == install ]]; then
-        printf '%s✓ everything is in place%s %s(%s written, %s unchanged)%s\n' \
-            "$BOLD$GREEN" "$RESET" "$DIM" "$INSTALLED" "$UNCHANGED" "$RESET"
+        code=1
+        todo install "left undone ($count); see above"
+    elif ((WARNINGS)); then
+        warn install "in place, but look at the lines marked ! or WARN ($count)"
+    else
+        ok install "everything is in place ($count) in ${SECONDS}s"
     fi
-    for i in "${NOTES[@]}"; do printf '%snote: %s%s\n' "$DIM" "$i" "$RESET"; done
-    if [[ $MODE == check ]]; then
-        if ((DRIFT || ${#PROBLEMS[@]})); then
-            code=1
-            printf '%srun ./install.sh to apply%s\n' "$YELLOW" "$RESET"
-        else
-            printf '%s✓%s everything installed is current\n' "$GREEN" "$RESET"
-        fi
-    fi
-    if ((STEP >= ${#STEP_KIND[@]})); then doctor; fi
-    if [[ -n $WORK ]]; then rm -rf -- "$WORK"; fi
     exit "$code"
 }
 
 stop() {
-    if ((GROUP_SHOWN)); then printf '%s└── stopped here%s\n' "$DIM" "$RESET"; fi
-    printf '%s✗ stopped:%s %s\n' "$BOLD$RED" "$RESET" "$1" >&2
+    if [[ -n $GROUP_LABEL ]]; then
+        failed "$GROUP_LABEL" "stopped after $GROUP_WROTE written"
+        details "${GROUP_LINES[@]}" >&2
+    fi
+    failed stopped "$1"
     finish 1
 }
 
@@ -1012,8 +1073,16 @@ on_error() {
     stop "'$command' failed with status $code (install.sh line $line)"
 }
 
-printf '%sdotfiles-terminal%s  %s%s %s%s\n' "$BOLD$CYAN" "$RESET" "$DIM" \
-    "$([[ $MODE == check ]] && echo checking || echo installing into)" "$(tilde "$HOME")" "$RESET"
+if [[ -z ${DOTFILES_UPDATED:-} ]]; then
+    if [[ $MODE == check ]]; then
+        title dotfiles-terminal "checking ~"
+    elif [[ -f $MANIFEST_FILE ]]; then
+        title dotfiles-terminal "updating ~"
+    else
+        title dotfiles-terminal "installing into ~"
+    fi
+fi
+update_checkout
 # Packages before the premise: on a fresh machine they are what meets it.
 if [[ $MODE == check ]]; then
     "$SRC/packages.sh" --check || true
@@ -1022,9 +1091,10 @@ else
     "$SRC/packages.sh" || packages_status=$?
     case $packages_status in
         0) ;;
-        3) NOTES+=("packages are missing; run ./install.sh in a terminal to install them") ;;
+        # It has said so itself; the run is not a clean one either.
+        3) WARNINGS=$((WARNINGS + 1)) ;;
         *)
-            printf '%s✗ the packages did not install; nothing was written%s\n' "$RED" "$RESET" >&2
+            failed install "the packages did not install; nothing was written"
             exit 1
             ;;
     esac
@@ -1032,16 +1102,15 @@ fi
 check_premise
 if ((${#PROBLEMS[@]})); then
     if [[ $MODE == install ]]; then
-        printf '%s✗ the premise is not met; nothing was written%s\n' "$RED" "$RESET" >&2
-        tree_lines "" "${PROBLEMS[@]}" >&2
+        failed premise "the premise is not met; nothing was written"
+        details "${PROBLEMS[@]}" >&2
         exit 1
     fi
-    printf '%s✗ the premise is not met%s\n' "$RED" "$RESET"
-    tree_lines "" "${PROBLEMS[@]}"
+    failed premise "the premise is not met"
+    details "${PROBLEMS[@]}" >&2
 else
     premise_line
 fi
-echo
 
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/dotfiles-terminal.XXXXXX")
 trap 'on_error "$LINENO" "$BASH_COMMAND"' ERR
