@@ -91,7 +91,8 @@ def meaning(line, palette):
         for word, own in (("5-hour", 32), ("weekly", 33)):
             if word in text and not {own, own + 60, 39} & set(look):
                 yield f"{word} has another role's colour"
-        if "84%" not in text and {31, 91, 41, 101} & set(look):
+        # The bar of the alert is red too.
+        if "84%" not in text and "━" not in text and {31, 91, 41, 101} & set(look):
             yield f"red without an alert: {text.strip()}"
 
 

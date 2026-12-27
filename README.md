@@ -218,8 +218,8 @@ have Nerd Font icons, left out here, and the line is broken to fit this page:
 
 ```text
  Opus 5.5 > main 1 2 > ~/dotfiles-terminal ╱ status line design
-    context 18% used, 184k of 1M tokens ╱ 5-hour limit 9% used, resets in 3h 54m
-        ╱ weekly limit 79% used, resets in 2d 0h < effort medium
+    context ━━──────── 18% used, 184k of 1M tokens ╱ 5-hour limit ━───────── 9% used, resets in 3h 54m
+        ╱ weekly limit ━━━━━━━━── 79% used, resets in 2d 0h < effort medium
 ```
 
 `install.sh` copies the script and `statusline-colors.sh` to `~/.claude`, and
@@ -244,9 +244,12 @@ here, not the installed copy, and run `./install.sh`.
   - `5-hour limit` and `weekly limit`: how much of the plan's allowance is
     used, and when the count starts again.
   - `effort`: the reasoning effort, with `fast` in fast mode.
-- A percentage turns red at 80% (`alert_percent` in the script).
+- The bar before a percentage shows the same value. It shortens to keep the line
+  whole (`bar_width` and `narrow_bar_width` in the script).
+- A percentage and its bar turn red at 80% (`alert_percent` in the script).
 - A terminal too narrow for one line gets two. Where even that is not enough,
-  the parent directories and the details after each percentage go.
+  the parent directories and the details after each percentage go, and last the
+  bars.
 - The git part changes colour as the prompt does: green when nothing tracked
   has changed, the theme's third colour (yellow in most, purple in spaceduck)
   with staged or unstaged changes. Conflicts turn it red.

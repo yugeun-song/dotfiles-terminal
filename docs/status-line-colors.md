@@ -18,7 +18,7 @@ the terminal's colour that plays it by default:
 | 4 | blue | the model, the context |
 | 5 | magenta | the directory, the reasoning effort |
 | 6 | cyan | the session's name |
-| 8 | grey | dividers, hints |
+| 8 | grey | dividers, hints, the unused part of a bar |
 
 A theme may put any colour in these places: spaceduck has purple for yellow, and
 solarized hides its grey in the background. So the script looks at the 16 colours,

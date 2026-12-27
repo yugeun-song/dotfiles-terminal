@@ -13,6 +13,9 @@ max_width=$((${COLUMNS:-100} - 4))
 alert_percent=80
 session_width=40
 short_session_width=20
+# The columns of the bar before a percentage, and of the one that keeps the line whole.
+bar_width=10
+narrow_bar_width=5
 # Shorter than refreshInterval in settings.json: Claude Code cancels a run that
 # is still going when the next one starts.
 git_timeout=1
@@ -38,6 +41,9 @@ here=${BASH_SOURCE[0]%"${BASH_SOURCE[0]##*/}"}
 . "${here:-./}statusline-colors.sh" || exit 1
 
 divider=╱
+bar_full=━
+bar_half=╾
+bar_empty=─
 
 # Nerd Font glyphs, as UTF-8 bytes so that any locale prints them.
 end_left=$'\xee\x82\xb0'          # U+E0B0
@@ -301,33 +307,52 @@ build_place() {
     fi
 }
 
-# $1 colour, $2 name, $3 percent, $4 detail, left out when empty.
+# A bar of $3 columns filled to $2 percent in the colour of role $1. It moves by
+# half columns, and any use at all shows.
+put_bar() {
+    local halves=$((($2 * $3 * 2 + 99) / 100)) used='' unused=''
+    ((halves > $3 * 2)) && halves=$(($3 * 2))
+    printf -v used '%*s' $((halves / 2)) ''
+    used=${used// /$bar_full}
+    ((halves % 2)) && used+=$bar_half
+    printf -v unused '%*s' $(($3 - ${#used})) ''
+    [[ -n $used ]] && write_plain "$1" "$used"
+    [[ -n $unused ]] && write_plain "$quiet_color" "${unused// /$bar_empty}"
+}
+
+# $1 colour, $2 name, $3 percent, $4 detail, left out when empty, $5 the columns
+# of the bar, 0 for none.
 put_usage() {
     local role=$1
     (($3 >= alert_percent)) && role=$alert_color
     ((width)) && write_plain "$quiet_color" " $divider"
     write_plain "$1" " $2 "
+    if (($5)); then
+        put_bar "$role" "$3" "$5"
+        write_plain "$1" ' '
+    fi
     write_accent "$role" "$3%"
     [[ -n $4 ]] && write_plain "$1" " used, $4"
 }
 
-# $1 is full or short: short leaves out the details after each percentage.
+# $1 is full or short: short leaves out the details after each percentage. $2 is
+# the width of the bars.
 build_usage() {
     local detail=''
     text='' width=0 background=''
     if ((capacity)); then
         [[ $1 == full ]] && detail="$(short_count "$tokens") of $(short_count "$capacity") tokens"
-        put_usage "$context_color" context "${context:-$((tokens * 100 / capacity))}" "$detail"
+        put_usage "$context_color" context "${context:-$((tokens * 100 / capacity))}" "$detail" "$2"
     fi
     if [[ -n $five_hour ]]; then
         detail=''
         [[ $1 == full && -n $five_hour_reset ]] && detail="resets in $(time_left "$five_hour_reset")"
-        put_usage "$five_hour_color" '5-hour limit' "$five_hour" "$detail"
+        put_usage "$five_hour_color" '5-hour limit' "$five_hour" "$detail" "$2"
     fi
     if [[ -n $seven_day ]]; then
         detail=''
         [[ $1 == full && -n $seven_day_reset ]] && detail="resets in $(time_left "$seven_day_reset")"
-        put_usage "$week_color" 'weekly limit' "$seven_day" "$detail"
+        put_usage "$week_color" 'weekly limit' "$seven_day" "$detail" "$2"
     fi
     if [[ -n $effort ]]; then
         write_edge "$effort_color" " $end_right"
@@ -353,8 +378,18 @@ build_place full
 ((width > max_width)) && build_place short
 place=$text
 place_width=$width
-build_usage full
-((width > max_width)) && build_usage short
+# Shorter bars rather than a second line, and a second line rather than no details.
+# On a line of its own, the details go before the bars.
+build_usage full "$bar_width"
+((place_width + width > max_width)) && build_usage full "$narrow_bar_width"
+if ((place_width + width > max_width)); then
+    for layout in "full $bar_width" "full $narrow_bar_width" "short $bar_width" \
+        "short $narrow_bar_width" 'short 0'; do
+        read -r details columns_each <<<"$layout"
+        build_usage "$details" "$columns_each"
+        ((width <= max_width)) && break
+    done
+fi
 
 if ((place_width + width <= max_width)); then
     printf '%s\e[0m%*s%s\e[0m\n' "$place" $((max_width - place_width - width)) '' "$text"

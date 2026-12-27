@@ -36,7 +36,7 @@ uncoloured() { raw "$@" | sed $'s/\e\\[[0-9;]*m//g'; }
 plain() {
     uncoloured "$@" | python3 -I -c 'import re, sys
 text = sys.stdin.buffer.read().decode()
-text = re.sub("[╱\ue000-\uf8ff\U000f0000-\U000fffff]", " ", text)
+text = re.sub("[╱━╾─\ue000-\uf8ff\U000f0000-\U000fffff]", " ", text)
 print("\n".join(" ".join(line.split()) for line in text.splitlines()))'
 }
 in_repo() { git -C "$WORK/repo" -c user.name=test -c user.email=test@test -c commit.gpgsign=false "$@"; }
@@ -69,7 +69,7 @@ echo 3 >"$WORK/repo/a"
 echo 2 >"$WORK/repo/b"
 in_repo add b
 is "changes turn it to the third colour" "$(background_of_git)" 43
-is "stash, staged, unstaged, untracked" "$(plain 200 "$input")" "Opus main 1 1 1 1 ~/repo $usage"
+is "stash, staged, unstaged, untracked" "$(plain 215 "$input")" "Opus main 1 1 1 1 ~/repo $usage"
 named=$(jq '.session_name = "상태 줄 꾸미기"' <<<"$input")
 is "the session name" "$(plain 240 "$named")" "Opus main 1 1 1 1 ~/repo 상태 줄 꾸미기 $usage"
 # Six Hangul syllables take two columns each, so six characters fewer fill the line.
@@ -77,7 +77,7 @@ is "a Korean name counts two columns a syllable" "$(uncoloured 240 "$named" | py
     'import sys; print(len(sys.stdin.buffer.read().decode().rstrip("\n")))')" 230
 long=$(jq '.session_name = "a name much longer than the forty columns it gets"' <<<"$input")
 is "a long session name is cut" "$(plain 260 "$long" | grep -o 'a name.*…')" "a name much longer than the forty colum…"
-is "two lines where one is too narrow" "$(plain 160 "$input")" "Opus main 1 1 1 1 ~/repo
+is "two lines where one is too narrow" "$(plain 170 "$input")" "Opus main 1 1 1 1 ~/repo
 $usage"
 is "no details where they do not fit" "$(plain 80 "$input" | sed -n 2p)" \
     "context 35% 5-hour limit 23% weekly limit 84% effort high fast"
@@ -86,6 +86,14 @@ is "no control character from a directory name" \
     "$(raw 120 '{"cwd":"/x\u001b]0;title\u0007"}' | tr -cd '\a')$(plain 120 '{"cwd":"/x\u001b]0;title\u0007"}')" "/x]0;title"
 is "only use past the threshold is red" \
     "$(raw 200 "$input" | LC_ALL=C grep -oP '\[0;1;31m[^\e]*?\K\d+%')" "84%"
+bars() { uncoloured "$@" | grep -oP '[━╾─]+' | tr '\n' ' '; }
+is "a bar for each percentage" "$(bars 240 "$input")" "━━━╾────── ━━╾─────── ━━━━━━━━╾─ "
+is "shorter bars keep one line" "$(bars 215 "$input")" "━━─── ━╾─── ━━━━╾ "
+is "no bars where they do not fit" "$(bars 72 "$input")" ""
+is "from nothing to more than all" "$(bars 240 "$(jq '.context_window.used_percentage = 0
+    | .rate_limits.five_hour.used_percentage = 1 | .rate_limits.seven_day.used_percentage = 120' <<<"$input")")" \
+    "────────── ╾───────── ━━━━━━━━━━ "
+is "a bar past the threshold is red" "$(raw 240 "$input" | grep -oP '\[0;31m\K━+╾')" "━━━━━━━━╾"
 is "only the ends and the git state are filled" \
     "$(raw 200 "$input" | LC_ALL=C grep -oP '\[0;1;4\d;\d+m (\S+ )?\K(Opus|main|context|5-hour|weekly|effort)' | tr '\n' ' ')" "Opus main effort "
 is "every part has a colour of its own" "$(raw 240 "$named" | LC_ALL=C grep -oP '\[0;3\d(?=m[^\e]*(~|상태|context|5-hour|weekly))' |
@@ -203,7 +211,7 @@ for wait in (1, 0):
     tree = json.loads(ask("resources/read", uri=uri, _meta=meta)["contents"][0]["text"])
     time.sleep(wait)
 server.stdin.close()
-text = re.sub("[╱\ue000-\uf8ff\U000f0000-\U000fffff]", " ", plain(tree))
+text = re.sub("[╱━╾─\ue000-\uf8ff\U000f0000-\U000fffff]", " ", plain(tree))
 print("\n".join(" ".join(line.split()) for line in text.splitlines()))
 EOF
 }
