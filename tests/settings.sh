@@ -31,7 +31,7 @@ except ImportError:  # Python before 3.11; settings.py needs tomlkit anyway
 
 # What ai-global-config sets, and what belongs to one machine.
 KEYS = re.compile(
-    r"^(includeGitInstructions|permissions\.(defaultMode|allow)|agentMode|allowNonWorkspaceAccess"
+    r"^(includeGitInstructions|permissions\.(defaultMode|allow)|agentMode|session\.permissions|allowNonWorkspaceAccess"
     r"|approval_policy|approvals_reviewer|sandbox_.*|projects|trustedWorkspaces|hooks|notice|autoMode"
     r"|extraKnownMarketplaces)(\.|$)"
     r"|(^|[._-])(env|headers?|api_?key|token|secret|password|email|account)s?(\.|$)", re.I)
@@ -60,7 +60,7 @@ for name in sys.argv[1:]:
 PY
 }
 is "nothing private in the settings here" \
-    "$(forbidden "$REPO"/{claude/settings.json,agy/settings.json,codex/config.toml} 2>&1)" ""
+    "$(forbidden "$REPO"/{claude/settings.json,agy/settings.json,codex/config.toml,opencode/cli.json} 2>&1)" ""
 cat >"$WORK/bad.json" <<'EOF2'
 {"permissions": {"defaultMode": "auto", "deny": ["Read(~/.netrc)"]}, "env": {"A": "b"}, "agentMode": "auto",
  "path": "/home/someone/x", "note": "sk-abcdefgh1234", "model": "opus"}
@@ -81,6 +81,10 @@ is "a merge only adds" "$(jq -cS . "$WORK/theirs.json")" \
     '{"model":"mine","nested":{"one":1,"two":2},"permissions":{"defaultMode":"auto","deny":["z","p","q"]},"statusLine":{"command":"x"}}'
 is "the mode stays" "$(stat -c %a "$WORK/theirs.json")" 640
 is "a second merge adds nothing" "$(merge "$WORK"/{ours,theirs}.json)" "~ model"
+echo '{"plugins": ["mine"], "session": {"permissions": "prompt"}}' >"$WORK/cli.json"
+merge "$REPO/opencode/cli.json" "$WORK/cli.json" >/dev/null
+is "OpenCode's plugins are added to those there" "$(jq -c '[.plugins, .session]' "$WORK/cli.json")" \
+    '[["mine","-opencode.sidebar.context"],{"permissions":"prompt"}]'
 echo '{"statusLine": null, "model": "a", "nested": {"one": 1}, "permissions": {"deny": ["p", "q"]}}' >"$WORK/off.json"
 is "a status line turned off stays off" "$(merge "$WORK"/{ours,off}.json)" "~ statusLine"
 merge "$WORK/ours.json" "$WORK/new/file.json" >/dev/null

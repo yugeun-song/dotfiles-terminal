@@ -30,13 +30,17 @@ number-base helpers for the node, IEx, irb and LuaJIT REPLs.
   page that falls behind the code fails the checks.
 - `claude/statusline-command.sh` is the Claude Code status line. Edit it here,
   never the copy in `~/.claude`.
-- `claude/settings.json`, `agy/settings.json` and `codex/config.toml` are public.
+- `claude/settings.json`, `agy/settings.json`, `codex/config.toml` and
+  `opencode/cli.json` are public.
   NEVER add a credential, a path of one machine, or a key that ai-global-config
   sets. `README.md` lists what stays out, and `tests/settings.sh` checks it.
 - `agy/statusline-command.sh` and `codex/statusline.py` show the same line in
   Antigravity CLI and Codex. They only translate the input and call the
   installed Claude Code script, so a change of layout or colour belongs in
   `claude/statusline-command.sh`.
+- `opencode/plugins/terminal-status/tui.tsx` shows the same values in OpenCode, drawn
+  by OpenCode itself, so a change to the status line does not reach it. Take its
+  colours from `context.theme` only.
 - Read `docs/status-line-colors.md` before changing a colour of the status lines.
   They must stay readable in every terminal theme, so never add a colour value or
   a case for one theme.

@@ -132,7 +132,7 @@ formatted() {
 }
 formatted shell shfmt -d ./*.sh tests/*.sh shell/*.sh claude/*.sh agy/*.sh bin/el node/node.sh luajit/luajit.sh bash/bashrc
 formatted lua stylua --check luajit/repl.lua
-formatted "javascript and jsonc" oxfmt --check node/repl.js fastfetch/config.jsonc
+formatted "javascript, typescript and json" oxfmt --check node/repl.js fastfetch/config.jsonc opencode/cli.json opencode/plugins/terminal-status/tui.tsx
 formatted ruby rubocop irb/irbrc
 formatted python ruff format --no-cache --check gdb/presets.py kitty/palette_watcher.py codex/statusline.py settings.py tests/contrast.py tests/kitty_themes.py
 formatted toml taplo fmt --check yazi/theme.toml

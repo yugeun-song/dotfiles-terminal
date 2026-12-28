@@ -1,7 +1,7 @@
 # dotfiles-terminal
 
 Shell, prompt, terminal and debugger configuration: zsh, bash, kitty, tmux,
-gdb, git, the settings and status lines of Claude Code, Antigravity CLI and Codex,
+gdb, git, the settings and status lines of Claude Code, Antigravity CLI, Codex and OpenCode,
 and number-base helpers for the node, IEx, irb and LuaJIT REPLs. The desktop (Hyprland, the bar, the session) lives in
 [dotfiles-desktop](https://github.com/yugeun-song/dotfiles-desktop); no file
 is installed by both.
@@ -56,7 +56,8 @@ kitty/        kitty.conf, ssh.conf, the spaceduck palette, the search kitten, th
 claude/       Claude Code: settings.json, the spaceduck theme, the status line
 agy/          Antigravity CLI: settings.json, the same status line
 codex/        Codex: config.toml, the same status line and the items of its own
-settings.py   adds those settings to the files of the three tools
+opencode/     OpenCode: cli.json, a plugin that shows the same values in its footer and sidebar
+settings.py   adds those settings to the files of the four tools
 tmux/ npm/ fastfetch/ yazi/ git/ gdb/ node/ iex/ irb/ luajit/
 docs/         status-line-colors.md, dependencies.md, repl/ (each case replayed by tests/repl.sh)
 install.sh    places the files (below)
@@ -192,9 +193,9 @@ RHEL's default `secure_path` lacks `/usr/local/bin`; there, add it or call
 
 ## AI tool settings
 
-`claude/settings.json`, `agy/settings.json` and `codex/config.toml` hold the
-settings of Claude Code, Antigravity CLI and Codex that are worth having on every
-machine. The tools write to their settings files themselves, so `install.sh` only
+`claude/settings.json`, `agy/settings.json`, `codex/config.toml` and
+`opencode/cli.json` hold the settings of Claude Code, Antigravity CLI, Codex and
+OpenCode that are worth having on every machine. The tools write to their settings files themselves, so `install.sh` only
 adds the keys a file lacks and never changes a value that is there; it names the
 ones that differ. To take a value from here, remove that key from the tool's file
 and run `./install.sh`. The previous file stays as `.bak-STAMP`.
@@ -312,6 +313,29 @@ selects it.
 
 The [guide that comes with Codex](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/skills/src/assets/samples/create-statusline/SKILL.md)
 describes what the server receives and may answer.
+
+## OpenCode
+
+`opencode/plugins/terminal-status/tui.tsx` adds the values of the Claude Code status
+line to OpenCode's own footer and sidebar, without its icons and arrows.
+`install.sh` copies it to `~/.config/opencode/plugins/`, where OpenCode finds it, and
+`opencode/cli.json` selects the theme `system` and turns off the context section that
+the plugin's own replaces.
+
+```text
+~/dotfiles-terminal:main   +1 ~2  5-hour 9%  weekly 79%  ━━────────  184K (18%)  ctrl+p commands
+```
+
+- The files added (`+`), changed (`~`) and deleted (`-`) are up to 5 seconds old, or
+  older in a repository where git is slow.
+- The limits show with Claude Agent models on a Claude subscription. They arrive with
+  the end of each response, so they are as old as the last one, and one whose time to
+  reset has passed is left out. The sidebar also says when each resets.
+- A narrow terminal leaves out the 5-hour limit, then the weekly one, then the bar.
+- A percentage of 80 or more turns red: the limits' number, the context's bar.
+- The colours are the terminal's. In kitty all of OpenCode follows a new theme within
+  about a second; in other terminals, when the window gets the focus.
+- It needs OpenCode 2 and was tested with 2.6.7.
 
 ## Git
 

@@ -22,7 +22,7 @@ WHOLE = {
     ("tui", "status_line_provider"),
 }
 # Every entry of these lists stands alone, so the missing ones are added.
-UNITED = {("permissions", "deny")}
+UNITED = {("permissions", "deny"), ("plugins",)}
 
 
 def is_whole(path):
