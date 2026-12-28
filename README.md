@@ -327,6 +327,10 @@ the plugin's own replaces.
 draft to OpenCode. `Ctrl+X`, then `E`, also opens the editor. `Home` and
 `Alt+Home` still jump to the first message.
 
+`Alt+Tab` and `Alt+Shift+Tab` switch between OpenCode session tabs when the
+desktop passes those keys through. `Alt+Down` and `Alt+Up` also work. In kitty,
+`Ctrl+Tab` and `Ctrl+Shift+Tab` still switch kitty's own tabs.
+
 ```text
  ~/dotfiles-terminal:main   +1 ~2  5-hour 9%  weekly 79%  ━━────────  184K (18%)  ctrl+p commands
 ```

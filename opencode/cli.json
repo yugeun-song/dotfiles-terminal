@@ -9,6 +9,8 @@
     "plugins": ["-opencode.sidebar.context"],
     "keybinds": {
         "prompt.editor": ["ctrl+g", "<leader>e"],
-        "session.first": ["home", "alt+home"]
+        "session.first": ["home", "alt+home"],
+        "session.tab.next": ["alt+tab", "ctrl+tab", "alt+down"],
+        "session.tab.previous": ["alt+shift+tab", "ctrl+shift+tab", "alt+up"]
     }
 }
