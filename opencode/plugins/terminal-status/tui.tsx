@@ -8,6 +8,9 @@ import type { RGBA } from "@opentui/core";
 import { useTerminalDimensions } from "@opentui/solid";
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import { unwatchFile, watchFile } from "node:fs";
+import { localCodexLimits } from "./codex.js";
+import { limitsRpc } from "./limits.js";
+import type { Limit, Windows } from "./limits.js";
 
 const alertPercent = 80;
 // Contrast on the background, as in docs/status-line-colors.md.
@@ -15,10 +18,25 @@ const goodContrast = 4.5;
 const leastContrast = 2.9;
 const barContrast = 1.5;
 const gitInterval = 5000;
-// The provider that runs Claude Code and passes on the limits of its plan.
-const limitProvider = "claude-agent";
+const quotaInterval = 5000;
+const localQuotaInterval = 60000;
+const claudeProvider = "claude-agent";
+const codexProvider = "openai";
+const icons = {
+    model: "\u{f06a9}",
+    effort: "\u{f0b1d}",
+    context: "\u{f035b}",
+    limits: "\uf017",
+    added: "\uf0fe",
+    modified: "\uf14b",
+    deleted: "\uf146",
+};
 
 const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
+
+function label(context: Context, icon: keyof typeof icons, text: string) {
+    return context.options.icons === false ? text : `${icons[icon]} ${text}`;
+}
 
 function luminance(color: RGBA) {
     const [r, g, b] = [color.r, color.g, color.b].map((part) =>
@@ -76,7 +94,13 @@ function usage(context: Context, sessionID: string) {
     };
 }
 
-function Bar(props: { context: Context; percent: number; width: number; ground?: RGBA }) {
+function Bar(props: {
+    context: Context;
+    percent: number;
+    width: number;
+    ground?: RGBA;
+    accent?: RGBA;
+}) {
     const halves = () =>
         Math.min(props.width * 2, Math.ceil((props.percent * props.width * 2) / 100));
     const used = () => "━".repeat(Math.floor(halves() / 2)) + (halves() % 2 ? "╾" : "");
@@ -85,7 +109,7 @@ function Bar(props: { context: Context; percent: number; width: number; ground?:
         const colors =
             props.percent >= alertPercent
                 ? [theme.text.feedback.error.base]
-                : [theme.markdown.link, theme.text.feedback.info.base];
+                : [props.accent ?? theme.markdown.link, theme.text.feedback.info.base];
         return readable(props.context, colors, props.ground, [
             goodContrast,
             leastContrast,
@@ -142,23 +166,63 @@ function Changes(props: { context: Context; sessionID?: string }) {
     const parts = createMemo(() => {
         const feedback = props.context.theme.text.feedback;
         const count = (status: string) => files().filter((file) => file.status === status).length;
-        return [
-            { sign: "+", count: count("added"), color: feedback.success.base },
-            { sign: "~", count: count("modified"), color: feedback.warning.base },
-            { sign: "-", count: count("deleted"), color: feedback.error.base },
-        ].filter((part) => part.count > 0);
+        const stats: {
+            kind: "added" | "modified" | "deleted";
+            sign: string;
+            count: number;
+            color: RGBA;
+        }[] = [
+            { kind: "added", sign: "+", count: count("added"), color: feedback.success.base },
+            { kind: "modified", sign: "~", count: count("modified"), color: feedback.warning.base },
+            { kind: "deleted", sign: "-", count: count("deleted"), color: feedback.error.base },
+        ];
+        return stats.filter((part) => part.count > 0);
     });
     return (
         <Show when={size().width >= 60 && parts().length > 0}>
             <box flexDirection="row" flexShrink={0} gap={1}>
                 <For each={parts()}>
                     {(part) => (
-                        <text
-                            wrapMode="none"
-                            fg={readable(props.context, [part.color])}
-                        >{`${part.sign}${part.count}`}</text>
+                        <text wrapMode="none" fg={readable(props.context, [part.color])}>
+                            {size().width >= 110 && props.context.options.icons !== false
+                                ? `${icons[part.kind]} ${part.count}`
+                                : `${part.sign}${part.count}`}
+                        </text>
                     )}
                 </For>
+            </box>
+        </Show>
+    );
+}
+
+function ModelPanel(props: { context: Context; sessionID: string }) {
+    const theme = props.context.theme;
+    const selected = () => props.context.ui.model.current();
+    const modelName = () => {
+        const model = selected();
+        const session = props.context.data.session.get(props.sessionID);
+        if (!model || !session) return;
+        return (
+            props.context.data.location.model
+                .list(session.location)
+                ?.find(
+                    (entry) => entry.providerID === model.providerID && entry.id === model.modelID,
+                )?.name ?? model.modelID
+        );
+    };
+    return (
+        <Show when={modelName()}>
+            <box marginBottom={1}>
+                <text fg={theme.text.base}>
+                    <b>{label(props.context, "model", modelName()!)}</b>
+                </text>
+                <Show when={selected()?.variant}>
+                    {(variant) => (
+                        <text fg={theme.text.muted}>
+                            {label(props.context, "effort", `effort ${variant()}`)}
+                        </text>
+                    )}
+                </Show>
             </box>
         </Show>
     );
@@ -173,7 +237,7 @@ function ContextPanel(props: { context: Context; sessionID: string }) {
         <Show when={used() || cost() > 0}>
             <box>
                 <text fg={theme.text.base}>
-                    <b>Context</b>
+                    <b>{label(props.context, "context", "Context")}</b>
                 </text>
                 <Show when={used()}>
                     {(value) => (
@@ -207,8 +271,7 @@ function ContextPanel(props: { context: Context; sessionID: string }) {
     );
 }
 
-type Limit = { percent: number; resets: number };
-type Limits = { time: number; fiveHour?: Limit; weekly?: Limit };
+type Limits = Windows & { time: number };
 
 function readLimit(value: any): Limit | undefined {
     if (typeof value?.utilization !== "number" || typeof value?.resetsAt !== "number") return;
@@ -225,17 +288,35 @@ function timeLeft(milliseconds: number) {
 
 function createLimits(context: Context) {
     const [saved, save] = context.storage.store<Limits>("limits", { initial: { time: 0 } });
+    const [codex, setCodex] = createSignal<Windows>({});
+    const [local, setLocal] = createSignal<Windows>({});
+    const [allowLocal, setAllowLocal] = createSignal(false);
     const [now, setNow] = createSignal(Date.now());
+    const lifetime = new AbortController();
     const timer = setInterval(() => setNow(Date.now()), 30000);
+    const rpc = context.client.rpc(limitsRpc);
+    let nextLocalQuery = 0;
+    const available = (limits: Windows, time: number) =>
+        (limits.fiveHour?.resets ?? 0) > time || (limits.weekly?.resets ?? 0) > time;
     const Source = () => {
-        createEffect(() => {
+        const sessionID = createMemo(() => {
             const route = context.ui.router.current();
-            if (route.type !== "session") return;
+            return route.type === "session" ? route.sessionID : undefined;
+        });
+        const directory = createMemo(() => {
+            const id = sessionID();
+            return id ? context.data.session.get(id)?.location.directory : undefined;
+        });
+        const provider = createMemo(() => context.ui.model.current()?.providerID);
+        createEffect(() => {
+            const id = sessionID();
+            if (!id) return;
             const last = context.data.session.message
-                .list(route.sessionID)
+                .list(id)
                 .findLast(
                     (message) =>
                         message.type === "assistant" &&
+                        message.model.providerID === claudeProvider &&
                         (message.native as any)?.rateLimit?.unifiedWindows,
                 );
             if (last?.type !== "assistant" || last.time.created <= saved.time) return;
@@ -249,27 +330,110 @@ function createLimits(context: Context) {
                 Object.assign(draft, next);
             }).catch(() => {});
         });
+        createEffect(() => {
+            const id = sessionID();
+            const location = directory();
+            setCodex({});
+            setAllowLocal(false);
+            if (!id || !location || provider() !== codexProvider) return;
+            const sessionLocation = { directory: location };
+            if (context.options.codexFallback !== false) {
+                void context.data.location.integration.sync(sessionLocation).catch(() => {});
+            }
+            const controller = new AbortController();
+            let timeout: ReturnType<typeof setTimeout>;
+            const refresh = async () => {
+                const limits = await rpc
+                    .limits(
+                        { sessionID: id },
+                        {
+                            location: { directory: location },
+                            signal: controller.signal,
+                        },
+                    )
+                    .catch(() => ({}));
+                if (controller.signal.aborted) return;
+                setCodex(limits);
+                const time = Date.now();
+                const allow =
+                    context.options.codexFallback !== false &&
+                    context.data.location.integration
+                        .list(sessionLocation)
+                        ?.find((integration) => integration.id === codexProvider)
+                        ?.connections.some(
+                            (connection) =>
+                                connection.type === "credential" && connection.method === "oauth",
+                        ) === true;
+                setAllowLocal(allow);
+                if (allow && !available(limits, time) && time >= nextLocalQuery) {
+                    nextLocalQuery = time + localQuotaInterval;
+                    void localCodexLimits(lifetime.signal)
+                        .catch(() => ({}))
+                        .then((windows) => {
+                            if (lifetime.signal.aborted) return;
+                            setLocal(windows);
+                            setNow(Date.now());
+                        });
+                }
+                timeout = setTimeout(refresh, quotaInterval);
+            };
+            void refresh();
+            onCleanup(() => {
+                controller.abort();
+                clearTimeout(timeout);
+            });
+        });
         return null;
     };
     const list = () => {
-        if (context.ui.model.current()?.providerID !== limitProvider) return [];
+        const provider = context.ui.model.current()?.providerID;
+        const fallback = provider === codexProvider && allowLocal() && !available(codex(), now());
+        const limits =
+            provider === claudeProvider
+                ? saved
+                : provider === codexProvider
+                  ? fallback
+                      ? local()
+                      : codex()
+                  : {};
         return [
-            { name: "5-hour", limit: saved.fiveHour },
-            { name: "weekly", limit: saved.weekly },
+            { name: "5-hour", limit: limits.fiveHour },
+            { name: "weekly", limit: limits.weekly },
         ].flatMap(({ name, limit }) =>
             limit && limit.resets > now()
-                ? [{ name, percent: limit.percent, left: timeLeft(limit.resets - now()) }]
+                ? [{ name, percent: limit.percent, left: timeLeft(limit.resets - now()), fallback }]
                 : [],
         );
     };
-    return { Source, list, stop: () => clearInterval(timer) };
+    return {
+        Source,
+        list,
+        stop() {
+            clearInterval(timer);
+            lifetime.abort();
+        },
+    };
 }
 
 type LimitList = ReturnType<typeof createLimits>["list"];
 
+function limitAccent(context: Context, name: string) {
+    return name === "5-hour"
+        ? context.theme.text.feedback.success.base
+        : context.theme.markdown.link;
+}
+
+function limitText(context: Context, percent: number, ground?: RGBA) {
+    return percent >= alertPercent
+        ? readable(context, [context.theme.text.feedback.error.base], ground)
+        : context.theme.text.muted;
+}
+
 function LimitLine(props: { context: Context; list: LimitList; home?: boolean }) {
     const size = useTerminalDimensions();
     const theme = props.context.theme;
+    const meters = () => !props.home && size().width >= 185;
+    const resets = () => !props.home && size().width >= 215;
     const shown = () => {
         if (props.home || size().width >= 150) return props.list();
         return size().width >= 100 ? props.list().filter((limit) => limit.name === "weekly") : [];
@@ -278,22 +442,35 @@ function LimitLine(props: { context: Context; list: LimitList; home?: boolean })
         <Show when={shown().length > 0}>
             <box flexDirection="row" flexShrink={0} gap={2}>
                 <For each={shown()}>
-                    {(limit) => (
-                        <text wrapMode="none" fg={theme.text.muted}>
-                            {limit.name}{" "}
-                            <span
-                                style={{
-                                    fg:
-                                        limit.percent >= alertPercent
-                                            ? readable(props.context, [
-                                                  theme.text.feedback.error.base,
-                                              ])
-                                            : theme.text.muted,
-                                }}
-                            >
-                                {limit.percent}%
-                            </span>
-                        </text>
+                    {(limit, index) => (
+                        <box flexDirection="row" flexShrink={0} gap={1}>
+                            <Show when={meters() && index() > 0}>
+                                <text wrapMode="none" fg={theme.text.muted}>
+                                    /
+                                </text>
+                            </Show>
+                            <text wrapMode="none" fg={theme.text.muted}>
+                                {index() === 0 && limit.fallback
+                                    ? `Codex ${limit.name}`
+                                    : size().width >= 150 && index() === 0
+                                      ? label(props.context, "limits", limit.name)
+                                      : limit.name}
+                            </text>
+                            <Show when={meters()}>
+                                <Bar
+                                    context={props.context}
+                                    percent={limit.percent}
+                                    width={5}
+                                    accent={limitAccent(props.context, limit.name)}
+                                />
+                            </Show>
+                            <text wrapMode="none" fg={limitText(props.context, limit.percent)}>
+                                <b>{limit.percent}%</b>
+                                <Show when={resets()}>
+                                    <span style={{ fg: theme.text.muted }}> · {limit.left}</span>
+                                </Show>
+                            </text>
+                        </box>
                     )}
                 </For>
             </box>
@@ -307,23 +484,38 @@ function LimitPanel(props: { context: Context; list: LimitList }) {
         <Show when={props.list().length > 0}>
             <box marginTop={1}>
                 <text fg={theme.text.base}>
-                    <b>Limits</b>
+                    <b>
+                        {label(
+                            props.context,
+                            "limits",
+                            props.list()[0]?.fallback ? "Limits · local Codex" : "Limits",
+                        )}
+                    </b>
                 </text>
                 <For each={props.list()}>
                     {(limit) => (
                         <>
+                            <text fg={theme.text.muted}>
+                                {limit.name} · resets in {limit.left}
+                            </text>
                             <box flexDirection="row" gap={1}>
                                 <Bar
                                     context={props.context}
                                     percent={limit.percent}
                                     width={20}
                                     ground={theme.background.raised.base}
+                                    accent={limitAccent(props.context, limit.name)}
                                 />
-                                <text fg={theme.text.muted}>{limit.percent}% used</text>
+                                <text
+                                    fg={limitText(
+                                        props.context,
+                                        limit.percent,
+                                        theme.background.raised.base,
+                                    )}
+                                >
+                                    <b>{limit.percent}%</b> used
+                                </text>
                             </box>
-                            <text fg={theme.text.muted}>
-                                {limit.name}, resets in {limit.left}
-                            </text>
                         </>
                     )}
                 </For>
@@ -388,6 +580,7 @@ export default Plugin.define({
             prepend: "sidebar.content",
             render: (input) => (
                 <>
+                    <ModelPanel context={context} sessionID={input.sessionID} />
                     <ContextPanel context={context} sessionID={input.sessionID} />
                     <LimitPanel context={context} list={limits.list} />
                 </>

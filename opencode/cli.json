@@ -6,5 +6,9 @@
     "cursor": {
         "style": "line"
     },
-    "plugins": ["-opencode.sidebar.context"]
+    "plugins": ["-opencode.sidebar.context"],
+    "keybinds": {
+        "prompt.editor": ["ctrl+g", "<leader>e"],
+        "session.first": ["home", "alt+home"]
+    }
 }

@@ -316,23 +316,41 @@ describes what the server receives and may answer.
 
 ## OpenCode
 
-`opencode/plugins/terminal-status/tui.tsx` adds the values of the Claude Code status
-line to OpenCode's own footer and sidebar, without its icons and arrows.
-`install.sh` copies it to `~/.config/opencode/plugins/`, where OpenCode finds it, and
+`opencode/plugins/terminal-status/` adds the values of the Claude Code status
+line to OpenCode's own footer and sidebar. `install.sh` copies the plugin to
+`~/.config/opencode/plugins/`, where OpenCode finds it, and
 `opencode/cli.json` selects the theme `system` and turns off the context section that
 the plugin's own replaces.
 
+`Ctrl+G` opens the prompt in the same terminal with `$VISUAL` or `$EDITOR`
+(Neovim in this repository's zsh setup). Save and quit with `:wq` to return the
+draft to OpenCode. `Ctrl+X`, then `E`, also opens the editor. `Home` and
+`Alt+Home` still jump to the first message.
+
 ```text
-~/dotfiles-terminal:main   +1 ~2  5-hour 9%  weekly 79%  ━━────────  184K (18%)  ctrl+p commands
+ ~/dotfiles-terminal:main   +1 ~2  5-hour 9%  weekly 79%  ━━────────  184K (18%)  ctrl+p commands
 ```
 
 - The files added (`+`), changed (`~`) and deleted (`-`) are up to 5 seconds old, or
   older in a repository where git is slow.
-- The limits show with Claude Agent models on a Claude subscription. They arrive with
-  the end of each response, so they are as old as the last one, and one whose time to
-  reset has passed is left out. The sidebar also says when each resets.
+- The sidebar shows the selected model and its reasoning variant when set. OpenCode
+  already shows the session title, working directory and branch.
+- The 5-hour and weekly limits show with Claude Agent and with OpenAI models on a
+  ChatGPT plan, once a response reports them. The plugin reads Codex's HTTP
+  headers or WebSocket updates from the current session and omits expired windows.
+- When an OpenAI OAuth connection reports no limits, the TUI can query the signed-in
+  local Codex CLI once a minute through its read-only App Server rate-limit method.
+  OpenCode labels those values `local Codex` because that login may use another
+  account. Set `codexFallback` to `false` in the plugin's `cli.json` options to turn
+  off the local lookup.
+- On a wide terminal the footer adds short limit bars, then the time to reset.
+  The sidebar puts each limit's reset time above its full bar.
+- Nerd Font icons mark the model, reasoning effort, context, limits and file counts.
+  The example leaves them out. To use text alone, add
+  `{"package":"./plugins/terminal-status","options":{"icons":false}}`
+  to `plugins` in `cli.json`.
 - A narrow terminal leaves out the 5-hour limit, then the weekly one, then the bar.
-- A percentage of 80 or more turns red: the limits' number, the context's bar.
+- At 80% or more, the limit's number and bar, or the context bar, turn red.
 - The colours are the terminal's. In kitty all of OpenCode follows a new theme within
   about a second; in other terminals, when the window gets the focus.
 - It needs OpenCode 2 and was tested with 2.6.7.
