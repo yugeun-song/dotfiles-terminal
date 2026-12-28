@@ -1,0 +1,62 @@
+font-family = CaskaydiaCove Nerd Font Mono
+font-style-bold = SemiBold
+font-style-bold-italic = SemiBold Italic
+font-codepoint-map = U+1100-U+11FF,U+3130-U+318F,U+AC00-U+D7A3=Pretendard
+font-size = 11
+adjust-cell-width = -10%
+adjust-cell-height = 1
+alpha-blending = linear
+
+window-decoration = false
+gtk-single-instance = false
+window-padding-x = 22
+window-padding-y = 22
+window-padding-balance = equal
+window-padding-color = background
+confirm-close-surface = false
+command = zsh
+
+cursor-style = bar
+adjust-cursor-height = 1
+adjust-cursor-thickness = 1
+cursor-text = #111111
+custom-shader = cursor-trail.glsl
+custom-shader-animation = true
+
+background = #0f111b
+foreground = #ecf0c1
+cursor-color = #ecf0c1
+selection-background = #686f9a
+selection-foreground = #ffffff
+palette = 0=#000000
+palette = 1=#e33400
+palette = 2=#5ccc96
+palette = 3=#b3a1e6
+palette = 4=#00a3cc
+palette = 5=#f2ce00
+palette = 6=#7a5ccc
+palette = 7=#686f9a
+palette = 8=#686f9a
+palette = 9=#e33400
+palette = 10=#5ccc96
+palette = 11=#b3a1e6
+palette = 12=#00a3cc
+palette = 13=#f2ce00
+palette = 14=#7a5ccc
+palette = 15=#f0f1ce
+
+copy-on-select = clipboard
+keybind = performable:ctrl+c=copy_to_clipboard
+keybind = ctrl+f=start_search
+keybind = page_up=scroll_page_up
+keybind = page_down=scroll_page_down
+keybind = ctrl+shift+k=scroll_page_lines:-1
+keybind = ctrl+shift+j=scroll_page_lines:1
+keybind = ctrl+tab=next_tab
+keybind = ctrl+shift+tab=previous_tab
+keybind = ctrl+shift+right=next_tab
+keybind = ctrl+shift+left=previous_tab
+keybind = ctrl+numpad_add=increase_font_size:1
+keybind = ctrl+numpad_subtract=decrease_font_size:1
+keybind = ctrl+numpad_0=reset_font_size
+keybind = ctrl+_=decrease_font_size:1

@@ -1,6 +1,6 @@
 # dotfiles-terminal
 
-Shell, prompt, terminal and debugger configuration: zsh, bash, kitty, tmux,
+Shell, prompt, terminal and debugger configuration: zsh, bash, kitty, Ghostty, tmux,
 gdb, git, the settings and status lines of Claude Code, Antigravity CLI, Codex and OpenCode,
 and number-base helpers for the node, IEx, irb and LuaJIT REPLs. The desktop (Hyprland, the bar, the session) lives in
 [dotfiles-desktop](https://github.com/yugeun-song/dotfiles-desktop); no file
@@ -33,6 +33,7 @@ What differs from one to the next:
 | `perfstat` | Ubuntu, WSL | says which package has perf for the kernel |
 | the dynamic linker's log of `debugmax` | Alpine | none: it is glibc's |
 | kitty's cursor trail | kitty before 0.37 (Debian, Ubuntu, RHEL) | none |
+| Ghostty | 1.4 or later | installed on Arch outside WSL; elsewhere the files are copied if a supported version is present |
 | fastfetch's configuration | all but Arch | not installed: it paints Arch's logo |
 | CapsLock in the prompt | WSL, containers | no segment: there is no LED to read |
 
@@ -53,6 +54,7 @@ shell/        path.sh (PATH order), man.sh, ssh.sh (ssh in kitty), palette.sh, d
 bin/          el: eza's long listing as a script sudo can run
 cnum/         cnum.rkt: a calculator in Racket with C's syntax and C's numbers
 kitty/        kitty.conf, ssh.conf, the spaceduck palette, the search kitten, the palette watcher
+ghostty/      config.ghostty and the cursor trail shader
 claude/       Claude Code: settings.json, the spaceduck theme, the status line
 agy/          Antigravity CLI: settings.json, the same status line
 codex/        Codex: config.toml, the same status line and the items of its own
@@ -144,6 +146,37 @@ sudo install -m 0755 -o root -g root bin/el /usr/local/bin/el
 
 RHEL's default `secure_path` lacks `/usr/local/bin`; there, add it or call
 `sudo /usr/local/bin/el`. As root, `el` runs only the system's eza.
+
+## Ghostty
+
+Run `./install.sh --offline` and open a new Ghostty window. If Ghostty already
+created a template, review the diff and answer `y` to replace it. The kitty
+configuration stays as it is.
+
+Use CaskaydiaCove Nerd Font Mono (Regular, Italic, SemiBold and SemiBold Italic)
+and Pretendard Regular for Hangul. Both terminals use 11 pt, 90% cell width
+and the spaceduck colours. Ghostty uses linear blending and adds one pixel
+to the row height. At 96 dpi a 2540 × 1383 px window fits 310 × 73 cells
+of 8 × 18 px, with 30 px on each side, 34 above and 35 below. Ghostty takes
+whole points for padding, so 22 pt replaces kitty's 21.75 pt. Both centre
+the grid. Rounding and glyph placement can differ at other sizes.
+
+At 150% scale, `ghostty --gtk-single-instance=false --adjust-cell-height=0 --adjust-cursor-height=0`
+keeps the native 12 × 26 px cells. The correction does not switch automatically
+when a window moves between monitors.
+
+The cursor trail is kitty's own algorithm with its default times, 100 ms in front
+and 400 ms behind, so a move during a trail stretches it further as in kitty.
+For that the shader has to remember the trail between frames, which Ghostty does
+not offer. It keeps it in the unused end of a buffer of Ghostty's OpenGL renderer.
+This was tested with Ghostty 1.4.0 and may stop working with a later version. If
+colours look wrong after an update, set `custom-shader =`. Where the buffer has no
+room, each move starts a new, shorter trail. The shader redraws while the window
+is focused; the same setting saves that power.
+
+`Ctrl+Tab` and `Ctrl+Shift+Tab` switch terminal tabs. `Ctrl+F` opens Ghostty's
+search. The ssh and search kittens, Neovim scrollback pager and live palette
+watcher belong to kitty.
 
 ## Shell notes
 
@@ -464,5 +497,5 @@ conflicts through a pty. `tests/fzf.sh` runs zshrc's fzf block on a fake
 root laid out as each distribution does.
 
 Third-party files (the p10k configuration, the spaceduck palette, the search
-kitten) keep their own licenses; see `THIRD-PARTY-NOTICES`
+kitten, the cursor trail) keep their own licenses; see `THIRD-PARTY-NOTICES`
 and `docs/dependencies.md`.

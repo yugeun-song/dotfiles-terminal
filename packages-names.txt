@@ -3,6 +3,7 @@
 # goes before its family. "-" is one the official repositories do not have. "wsl"
 # goes before all: there the terminal, its fonts and the kernel are Windows'.
 fastfetch ubuntu=-
+ghostty debian=- fedora=- suse=- wsl=-
 github-cli debian=gh fedora=gh suse=gh
 glow ubuntu=- fedora=-
 kitty wsl=-

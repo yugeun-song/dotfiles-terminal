@@ -15,6 +15,7 @@ findutils
 util-linux
 
 # Optional: each feature does without its tool (the doctor names it).
+ghostty
 eza
 fzf
 tmux

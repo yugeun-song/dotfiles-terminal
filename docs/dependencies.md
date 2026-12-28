@@ -11,10 +11,11 @@ repository.
 | File | From | License | What it asks for | Where that is met |
 | --- | --- | --- | --- | --- |
 | `zsh/p10k.zsh` | [powerlevel10k](https://github.com/romkatv/powerlevel10k) | MIT | keep the copyright and license text | `THIRD-PARTY-NOTICES` |
-| `kitty/spaceduck.conf`, `claude/themes/spaceduck.json` | [spaceduck](https://github.com/pineapplegiant/spaceduck) | MIT | the same | `THIRD-PARTY-NOTICES` |
+| `kitty/spaceduck.conf`, `ghostty/config.ghostty`, `claude/themes/spaceduck.json` | [spaceduck](https://github.com/pineapplegiant/spaceduck) | MIT | the same | `THIRD-PARTY-NOTICES` |
 | `kitty/search.py`, `kitty/scroll_mark.py` | [kitty-kitten-search](https://github.com/trygveaa/kitty-kitten-search) | GPL-3.0 | include the license, name the source, mark and date changes, keep the files under GPL-3.0 | the head of each file, `LICENSES/GPL-3.0.txt`, `THIRD-PARTY-NOTICES` |
+| `ghostty/cursor-trail.glsl` | [kitty](https://github.com/kovidgoyal/kitty) | GPL-3.0 | the same | the same |
 
-The two GPL files are separate programs that kitty runs. The rest of the repository
+The three GPL files are separate programs that kitty or Ghostty runs. The rest of the repository
 is not derived from them and stays under 0BSD. Do not copy code from them into
 another file: that file would then have to be GPL-3.0 as well.
 
@@ -55,6 +56,7 @@ From the official repositories, in `packages.txt` except where noted:
 
 | Program | Without it | Not packaged by | License |
 | --- | --- | --- | --- |
+| Ghostty 1.4 or later | only kitty is configured | automatic install on Arch only | MIT |
 | python3 (not listed; comes with others) | no AI tool settings, no Codex status line | | PSF-2.0 |
 | tomlkit | Codex's settings are left alone | | MIT |
 | jq | no status line in the AI tools | | MIT |

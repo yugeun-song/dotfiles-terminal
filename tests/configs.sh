@@ -35,6 +35,34 @@ load_config(sys.argv[-1], accumulate_bad_lines=bad)
 for line in bad: print(line.number, line.line, line.exception)' "$REPO/kitty/kitty.conf" 2>&1 |
         grep -v 'Ignoring unknown config key')" # an older kitty does without, silently
 fi
+profile=$REPO/ghostty/config.ghostty
+if ! awk '
+    FNR == NR { if ($2 == "=") config[$1] = substr($0, index($0, "=") + 2); next }
+    $1 == "font_family" { expected["font-family"] = substr($0, 13) }
+    $1 == "font_size" { expected["font-size"] = $2 + 0 }
+    $1 == "symbol_map" { expected["font-codepoint-map"] = $2 "=" $3 }
+    $1 == "modify_font" && $2 == "cell_width" { expected["adjust-cell-width"] = ($3 - 100) "%" }
+    END {
+        for (key in expected) if (config[key] != expected[key]) {
+            print "FAIL  configs: Ghostty " key " differs from kitty"
+            bad = 1
+        }
+        exit bad
+    }' "$profile" "$REPO/kitty/kitty.conf"; then
+    failed=$((failed + 1))
+fi
+if have ghostty; then
+    version=$(at_home ghostty +version 2>&1)
+    if [[ $version =~ ^Ghostty\ ([0-9]+)\.([0-9]+) ]] && ((BASH_REMATCH[1] > 1 || (BASH_REMATCH[1] == 1 && BASH_REMATCH[2] >= 4))); then
+        if out=$(at_home ghostty +validate-config --config-file="$profile" 2>&1); then
+            quiet ghostty "$out"
+        else
+            quiet ghostty "${out:-validation failed}"
+        fi
+    else
+        echo "SKIP  configs: Ghostty needs 1.4 or newer"
+    fi
+fi
 if have tmux; then
     # The server reads the file as it starts, and reports only in its window.
     quiet tmux "$(at_home tmux -S "$WORK/tmux" -f /dev/null new-session -d 'sleep 20' \; source-file "$REPO/tmux/tmux.conf" 2>&1)"

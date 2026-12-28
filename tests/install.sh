@@ -158,6 +158,8 @@ is "usage errors write nothing" "$(entries)" ".oh-my-zsh "
 
 # ---- fresh install, then a no-op ----
 setup
+printf '#!/bin/sh\necho "Ghostty 1.4.0"\n' >"$T/bin/ghostty"
+chmod +x "$T/bin/ghostty"
 run
 is "fresh install" "$code" 0
 has "fresh install installs zshrc" "$out" "         + ~/.zshrc"
@@ -165,6 +167,8 @@ has "fresh install names the premise" "$out" "[  OK  ] premise  Arch Linux (arch
 has "fresh install ends in place" "$out" "[  OK  ] install  everything is in place"
 plain "plain output without a terminal" "$out"
 same "zshrc content" "$T/home/.zshrc" "$T/repo/zsh/zshrc"
+same "Ghostty profile" "$T/home/.config/ghostty/config.ghostty" "$T/repo/ghostty/config.ghostty"
+same "Ghostty trail" "$T/home/.config/ghostty/cursor-trail.glsl" "$T/repo/ghostty/cursor-trail.glsl"
 same "caps-lock goes under XDG_CONFIG_HOME's default" "$T/home/.config/zsh/caps-lock.zsh" "$T/repo/zsh/config/caps-lock.zsh"
 if [[ -x $T/home/.local/bin/el ]]; then pass; else fail "el is executable"; fi
 if [[ -x $T/home/.local/bin/cnum ]]; then pass; else fail "cnum is executable"; fi
@@ -189,6 +193,15 @@ is "re-run touches nothing" "$(tree | grep -v '/dotfiles-terminal/lock ')" "$(gr
 run --check
 is "--check when current" "$code" 0
 has "--check says current" "$out" "everything installed is current"
+echo 'font-size = 12' >>"$T/home/.config/ghostty/config.ghostty"
+run --check
+has "a local Ghostty edit is a conflict" "$out" "conflict: config.ghostty"
+setup
+printf '#!/bin/sh\necho "Ghostty 1.3.0"\n' >"$T/bin/ghostty"
+chmod +x "$T/bin/ghostty"
+run
+has "an older Ghostty is skipped" "$out" "Ghostty 1.3.0: skipped"
+if [[ -e $T/home/.config/ghostty ]]; then fail "unsupported Ghostty got a profile"; else pass; fi
 
 # ---- conflicts ----
 setup

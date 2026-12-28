@@ -906,7 +906,7 @@ doctor() {
     if ((! WSL)) && command -v fc-list >/dev/null 2>&1; then
         families=$(fc-list : family 2>/dev/null || :)
         for tool in "CaskaydiaCove Nerd Font Mono" "Pretendard"; do
-            grep -qiF -- "$tool" <<<"$families" || missing+=("font $tool (kitty)")
+            grep -qiF -- "$tool" <<<"$families" || missing+=("font $tool (kitty and Ghostty)")
         done
     fi
     if ((${#missing[@]} == 0)); then
@@ -933,6 +933,14 @@ step() {
 step dir zsh/config "$CONFIG/zsh"
 step dir shell "$CONFIG/shell"
 if ((! WSL)) || command -v kitty >/dev/null 2>&1; then step dir kitty "$CONFIG/kitty"; fi
+if command -v ghostty >/dev/null 2>&1; then
+    ghostty_version=$(version_of ghostty +version)
+    if [[ $ghostty_version =~ ^([0-9]+)\.([0-9]+) ]] && ((BASH_REMATCH[1] > 1 || (BASH_REMATCH[1] == 1 && BASH_REMATCH[2] >= 4))); then
+        step dir ghostty "$CONFIG/ghostty"
+    else
+        NOTES+=("Ghostty ${ghostty_version:-unknown}: skipped its files because the cursor shader and equal padding need 1.4 or newer")
+    fi
+fi
 # It paints the logo in Arch's blue; elsewhere fastfetch's own output is right.
 if [[ $DISTRO == arch ]]; then step dir fastfetch "$CONFIG/fastfetch"; fi
 step dir yazi "$CONFIG/yazi"

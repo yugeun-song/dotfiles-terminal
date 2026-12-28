@@ -15,6 +15,15 @@ kitty/spaceduck.conf
     collection with kitty's generated tab colours appended. The theme file
     states its own license, MIT, reproduced at the end of this file.
 
+ghostty/config.ghostty
+    The spaceduck colours above in Ghostty's format. MIT License,
+    reproduced at the end of this file.
+
+ghostty/cursor-trail.glsl
+    Adapted from kitty/cursor_trail.c of kitty by Kovid Goyal
+    (https://github.com/kovidgoyal/kitty), rewritten in GLSL.
+    GNU General Public License v3.0, see LICENSES/GPL-3.0.txt.
+
 claude/themes/spaceduck.json
     A Claude Code theme with colours of the spaceduck theme above. MIT License,
     reproduced at the end of this file.
