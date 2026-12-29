@@ -17,6 +17,7 @@ confirm-close-surface = false
 command = zsh
 
 cursor-style = bar
+cursor-style-blink = false
 adjust-cursor-height = 1
 adjust-cursor-thickness = 1
 cursor-text = #111111

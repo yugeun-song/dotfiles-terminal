@@ -161,14 +161,29 @@ of 8 × 18 px, with 30 px on each side, 34 above and 35 below. Ghostty takes
 whole points for padding, so 22 pt replaces kitty's 21.75 pt. Both centre
 the grid. Rounding and glyph placement can differ at other sizes.
 
+In Ghostty, zsh keeps Powerlevel10k's instant prompt visible while it draws
+the first interactive prompt using synchronized output. The shader skips
+trails for cursor moves that start in the first 250 ms. Neither change
+delays keyboard input.
+
 At 150% scale, `ghostty --gtk-single-instance=false --adjust-cell-height=0 --adjust-cursor-height=0`
 keeps the native 12 × 26 px cells. The correction does not switch automatically
 when a window moves between monitors.
 
-The cursor trail is kitty's own algorithm with its default times, 100 ms in front
-and 400 ms behind, so a move during a trail stretches it further as in kitty.
-For that the shader has to remember the trail between frames, which Ghostty does
-not offer. It keeps it in the unused end of a buffer of Ghostty's OpenGL renderer.
+The cursor trail uses a critically damped spring with a trail size of 0.8.
+The animation length falls from 150 ms to 65 ms as the jump grows from
+2 to 24 cells. Short horizontal moves use 40 ms. Each corner drops its
+velocity when it points away from the new destination. Ghostty draws the
+cursor at its destination immediately; the shader animates only the trail.
+The shader samples each trail pixel 16 times to smooth diagonal edges and
+converts the cursor colour to linear RGB before blending.
+The cursor is steady by default. Applications can still select a blinking style.
+The trail stops when the input method hides the bar cursor. It also skips
+forward moves of up to three cells on the same row for a wide character
+followed by a space.
+
+Ghostty has no shader API for keeping the trail between frames. The shader
+stores it in the unused end of a buffer of Ghostty's OpenGL renderer.
 This was tested with Ghostty 1.4.0 and may stop working with a later version. If
 colours look wrong after an update, set `custom-shader =`. Where the buffer has no
 room, each move starts a new, shorter trail. The shader redraws while the window

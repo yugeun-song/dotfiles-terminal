@@ -220,3 +220,16 @@ for _f in "${XDG_CONFIG_HOME:-$HOME/.config}/gdbtools/env" \
 done
 unset _f
 # <<< gdbtools/kbuildlab private env (managed) <<<
+
+if [[ ${TERM_PROGRAM-} == ghostty && -o zle && -w /dev/tty &&
+      -z ${ZSH_EXECUTION_STRING+x} && -n ${__p9k_instant_prompt_active-} ]]; then
+  _ghostty_finish_prompt() {
+    {
+      zle -R
+    } always {
+      printf '\033[?2026l' > /dev/tty
+      add-zle-hook-widget -d line-init _ghostty_finish_prompt
+    }
+  }
+  add-zle-hook-widget line-init _ghostty_finish_prompt && printf '\033[?2026h' > /dev/tty
+fi
