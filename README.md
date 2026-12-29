@@ -193,6 +193,9 @@ is focused; the same setting saves that power.
 search. The ssh and search kittens, Neovim scrollback pager and live palette
 watcher belong to kitty.
 
+`Ctrl+Enter` goes to the program in the terminal instead of toggling Ghostty's
+fullscreen, so a slip from `Super+Enter` does not resize the window.
+
 ## Shell notes
 
 - `shell/path.sh` (from `zshenv`, `bashrc`, and `zprofile` again after a
